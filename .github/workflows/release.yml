@@ -2,26 +2,75 @@ name: release
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
+  # Rebuilds the artifacts of an existing release, e.g. if goreleaser failed
+  # after semantic-release had already tagged it.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build artifacts for (vX.Y.Z)
+        required: true
 
 permissions:
   contents: write
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # semantic-release pushes the release commit (CHANGELOG.md) and the
+      # vX.Y.Z tag straight to main and creates the GitHub Release. Branch
+      # protection blocks GITHUB_TOKEN, so it runs as the flatcar-infra user
+      # with its PAT (BOT_PR_TOKEN org secret), which is an `always` bypass
+      # actor on default-branch-protection (flatcar/safe-settings-admin
+      # .github/repos/vex-automation.yml), the same setup flatcar/scripts
+      # uses. The release commit carries [skip ci], so its push does not start
+      # this workflow again, and no workflow is triggered by tags, so the PAT
+      # tag push does not start a second build.
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          token: ${{ secrets.BOT_PR_TOKEN }}
+          ref: ${{ inputs.tag || github.ref }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-node@v7
+        if: ${{ github.event_name == 'push' }}
+        with:
+          node-version: "26"
+
+      - name: Install semantic-release
+        if: ${{ github.event_name == 'push' }}
+        run: |
+          npm install -g \
+            semantic-release@26 \
+            @semantic-release/changelog@7 \
+            @semantic-release/exec@7 \
+            @semantic-release/git@11 \
+            @semantic-release/github@12
+
+      - name: Run semantic-release
+        id: semrel
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.BOT_PR_TOKEN }}
+        run: npx semantic-release
+
+      - uses: actions/setup-go@v7
+        if: ${{ steps.semrel.outputs.tag || inputs.tag }}
         with:
           go-version-file: go.mod
           cache: true
 
+      # Attaches binaries and packages to the release semantic-release just
+      # created. HEAD is the tagged release commit at this point.
       - name: Run goreleaser
+        if: ${{ steps.semrel.outputs.tag || inputs.tag }}
         run: go tool goreleaser release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -56,17 +56,17 @@ nfpms:
 checksum:
   name_template: "checksums.txt"
 
-# release-please (.github/workflows/release-please.yml) creates the GitHub
-# Release and its notes/changelog when it tags a version; goreleaser then
-# runs as a later step of that same workflow run to attach build artifacts
-# to that release. The tag must be plain semver (vX.Y.Z, see
-# include-component-in-tag in release-please-config.json).
-# .github/workflows/release.yml is only a fallback for manually pushed tags.
-# "keep-existing" (goreleaser's default) leaves the release notes untouched,
-# and disabling goreleaser's own changelog generation avoids maintaining the
-# same logic in two places.
+# semantic-release (.github/workflows/release.yml, release.config.js) tags
+# vX.Y.Z and creates the GitHub Release with its notes; goreleaser then runs
+# as a later step of that same workflow run to attach build artifacts to
+# that release. "keep-existing" (goreleaser's default) leaves the release
+# notes untouched, and disabling goreleaser's own changelog generation avoids
+# maintaining the same logic in two places.
 release:
   mode: keep-existing
+  # Lets a manual rebuild (release.yml workflow_dispatch) overwrite assets
+  # that a failed earlier attempt already uploaded.
+  replace_existing_artifacts: true
 
 changelog:
   disable: true

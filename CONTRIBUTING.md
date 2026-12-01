@@ -21,7 +21,7 @@ all available targets.
 
 ### PR titles must follow Conventional Commits
 
-This repository uses [release-please](https://github.com/googleapis/release-please) to
+This repository uses [semantic-release](https://github.com/semantic-release/semantic-release) to
 automate versioning, `CHANGELOG.md` generation, and releases from commit history on `main`.
 For that to work, your **PR title** must follow the
 [Conventional Commits](https://www.conventionalcommits.org/) format, e.g.:
@@ -33,7 +33,7 @@ docs: document the release automation
 ```
 
 The PR title is checked automatically by `.github/workflows/pr-title-lint.yml` and is what
-release-please parses to decide the next version bump (`feat` → minor, `fix` → patch,
+semantic-release parses to decide the next version bump (`feat` → minor, `fix` → patch,
 `!`/`BREAKING CHANGE` → major) and to write the changelog entry. Individual commits within
 your branch can be messy (`wip`, `address review`, etc.) — only the PR title matters.
 
@@ -44,32 +44,33 @@ configured in [`safe-settings-admin`](https://github.com/flatcar/safe-settings-a
 **this repository is configured for squash-merge only** (see
 [`.github/repos/vex-automation.yml`](https://github.com/flatcar/safe-settings-admin/blob/main/.github/repos/vex-automation.yml)
 in that repo). This is required so each PR lands on `main` as exactly one commit whose
-message is the PR title, which is what release-please parses per release. If this repo's
+message is the PR title, which is what semantic-release parses per release. If this repo's
 merge settings ever look "wrong" compared to other Flatcar repos, this is why.
 
 ### How the release automation works
 
-1. Merging a PR to `main` with a Conventional Commits-formatted title triggers
-   [`.github/workflows/release-please.yml`](./.github/workflows/release-please.yml).
-2. release-please maintains a standing "Release PR" that accumulates the changelog and
-   next version number as qualifying PRs merge.
-3. A maintainer approves and squash-merges the Release PR when a release is wanted. It is
-   not auto-merged: a merge made with the workflow's `GITHUB_TOKEN` does not trigger
-   workflows, so the release step below would never run. The Release PR is opened by
-   `github-actions[bot]`, so its CI runs may wait for approval ("action required");
-   approve them from the PR before merging.
-4. Once merged, release-please tags the release as plain `vX.Y.Z` and publishes a GitHub
-   Release with generated notes, and, in the same workflow run, builds and attaches release
-   archives and `.deb`/`.rpm`/Arch packages via `goreleaser` (see `.goreleaser.yaml`). Tags carry no `flatcar-vex-`
-   component prefix (`include-component-in-tag: false` in `release-please-config.json`)
-   because goreleaser only accepts semver tags. No extra secrets or personal access tokens
-   are required: goreleaser runs in the *same* workflow run as release-please rather than
-   depending on the new tag re-triggering a separate workflow (which the default
-   `GITHUB_TOKEN` cannot do).
-5. [`.github/workflows/release.yml`](./.github/workflows/release.yml) (tag-push triggered)
-   remains as a manual fallback, e.g. for re-running a release build off a manually pushed
-   `vX.Y.Z` tag.
+There is no Release PR. Every push to `main` runs
+[`.github/workflows/release.yml`](./.github/workflows/release.yml), configured by
+[`release.config.js`](./release.config.js):
 
-Merging a PR with a `feat:`/`fix:`/etc. title to `main` only updates the Release PR; nothing
-is released until a maintainer merges that Release PR, so several changes can be batched
-into one release.
+1. semantic-release computes the next version from the commits since the last `vX.Y.Z` tag.
+   If none of them is releasable, the run ends there.
+2. It commits the `CHANGELOG.md` update straight to `main` as
+   `chore(Release 🚀): X.Y.Z [skip ci]`, tags it `vX.Y.Z` and creates the GitHub Release with
+   generated notes.
+3. In the same run, `goreleaser` builds and attaches release archives and `.deb`/`.rpm`/Arch
+   packages to that release (see `.goreleaser.yaml`).
+
+semantic-release runs as the `flatcar-infra` bot user with its token (`BOT_PR_TOKEN`
+organization secret), because that user bypasses the branch protection ruleset on `main`
+(configured in `flatcar/safe-settings-admin`), the same setup `flatcar/scripts` uses. The
+default `GITHUB_TOKEN` can't push to `main`. No workflow is triggered by tags, so the bot's tag
+push doesn't build the release twice, and the `[skip ci]` release commit doesn't start a new
+run.
+
+If `goreleaser` fails after the tag exists, rerun it for that tag with the workflow's manual
+"Run workflow" button (`tag` input).
+
+Every PR merged to `main` with a releasable `feat:`/`fix:`/etc. title is therefore released
+on its own, straight away. Changes with non-releasing types (`docs:`, `chore:`, `ci:`, ...)
+wait for the next releasable one.
