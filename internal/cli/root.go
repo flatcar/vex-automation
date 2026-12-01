@@ -1,4 +1,7 @@
-// Package cli implements the flatcar-vex CLI commands.
+// Package cli implements the flatcar-vex commands (sync-glsa, generate and
+// diff). It is the only package that ties the others together, so start
+// reading here. README.md in this directory explains the flow, and
+// internal/README.md the design.
 package cli
 
 import (
@@ -10,12 +13,7 @@ import (
 // Version is set at build time via -ldflags.
 var Version = "dev"
 
-// NewRootCmd builds the root cobra command for flatcar-vex.
-//
-// The "generate" subcommand implements the basic PoC pipeline described in
-// docs/plan.md (SBOM + local GLSA directory -> OpenVEX document). Further
-// subcommands (e.g. fetching inputs automatically, rolling forward across
-// releases) will be added here as later phases are built out.
+// NewRootCmd builds the flatcar-vex command and its subcommands.
 func NewRootCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "flatcar-vex",
@@ -29,25 +27,20 @@ and drafts the "Security fixes" section of the release notes.
 
 See docs/plan.md in this repository for the full design and current status.`,
 		Version: Version,
-
-		// We print the error ourselves in main.go, so silence cobra's
-		// default duplicate stderr output.
+		// main.go prints the error itself.
 		SilenceErrors: true,
 	}
 
 	var verbose bool
 	cmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "also log informational messages (default: warnings and errors only)")
 	cmd.PersistentPreRun = func(*cobra.Command, []string) {
-		level := slog.LevelWarn
 		if verbose {
-			level = slog.LevelInfo
+			slog.SetLogLoggerLevel(slog.LevelInfo)
+		} else {
+			slog.SetLogLoggerLevel(slog.LevelWarn)
 		}
-		slog.SetLogLoggerLevel(level)
 	}
 
-	cmd.AddCommand(newGenerateCmd())
-	cmd.AddCommand(newDiffCmd())
-	cmd.AddCommand(newSyncGLSACmd())
-
+	cmd.AddCommand(newGenerateCmd(), newDiffCmd(), newSyncGLSACmd())
 	return cmd
 }

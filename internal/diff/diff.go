@@ -1,15 +1,16 @@
-// Package diff compares the vulnerability findings of two SBOMs (an older
-// and a newer Flatcar release) matched against the same vulnerability data,
-// and classifies each (vulnerability, package) pair as fixed, removed,
-// introduced, still affected or needing review. It is pure logic: loading
-// SBOMs and running the matchers is up to the caller.
+// Package diff compares the findings of two Flatcar releases, classifying
+// each (vulnerability, package) pair as fixed, removed, introduced, still
+// affected or needing review, and drafts the "Security fixes" release
+// notes. See README.md.
 package diff
 
 import (
-	"sort"
+	"cmp"
+	"maps"
+	"slices"
 
-	"github.com/flatcar/vex-automation/internal/match"
 	"github.com/flatcar/vex-automation/internal/sbom"
+	"github.com/flatcar/vex-automation/internal/vuln"
 )
 
 // SchemaVersion is the version of the JSON document produced from Result.
@@ -27,14 +28,14 @@ const (
 	// OSV.dev returns nothing for an unaffected version.
 	StateClean State = "clean"
 	// StateAffected means the most severe status among that side's findings for
-	// the key is affected (match.StatusAffected).
-	StateAffected State = State(match.StatusAffected)
-	// StateUnderInvestigation mirrors match.StatusUnderInvestigation.
-	StateUnderInvestigation State = State(match.StatusUnderInvestigation)
-	// StateFixed mirrors match.StatusFixed.
-	StateFixed State = State(match.StatusFixed)
-	// StateNotAffected mirrors match.StatusNotAffected.
-	StateNotAffected State = State(match.StatusNotAffected)
+	// the key is affected (vuln.StatusAffected).
+	StateAffected State = State(vuln.StatusAffected)
+	// StateUnderInvestigation mirrors vuln.StatusUnderInvestigation.
+	StateUnderInvestigation State = State(vuln.StatusUnderInvestigation)
+	// StateFixed mirrors vuln.StatusFixed.
+	StateFixed State = State(vuln.StatusFixed)
+	// StateNotAffected mirrors vuln.StatusNotAffected.
+	StateNotAffected State = State(vuln.StatusNotAffected)
 	// StateUnchecked means no finding shows the package affected, but that
 	// side also ships a copy whose version could not be checked (see
 	// sbom.SkippedPackage.Module), so it may still be affected.
@@ -61,18 +62,12 @@ const (
 )
 
 // bucketOrder is the order in which entries are listed.
-var bucketOrder = map[Bucket]int{
-	BucketFixed:         0,
-	BucketRemoved:       1,
-	BucketIntroduced:    2,
-	BucketStillAffected: 3,
-	BucketReview:        4,
-}
+var bucketOrder = []Bucket{BucketFixed, BucketRemoved, BucketIntroduced, BucketStillAffected, BucketReview}
 
 // Side is one release: its SBOM and the findings matched against it.
 type Side struct {
 	Doc      sbom.Document
-	Findings []match.Finding
+	Findings []vuln.Finding
 }
 
 // Input is the data Compute compares. Both sides must have been matched
@@ -117,14 +112,13 @@ type Entry struct {
 	Bucket Bucket `json:"bucket"`
 	// Package is "category/name" for ebuilds and the module path for
 	// golang/cargo packages.
-	Package string `json:"package"`
-	// Ecosystem is "ebuild", "golang" or "cargo".
-	Ecosystem  string   `json:"ecosystem"`
-	Old        SideInfo `json:"old"`
-	New        SideInfo `json:"new"`
-	Sources    []string `json:"sources"`
-	Advisories []string `json:"advisories"`
-	Notes      []string `json:"notes"`
+	Package    string         `json:"package"`
+	Ecosystem  sbom.Ecosystem `json:"ecosystem"`
+	Old        SideInfo       `json:"old"`
+	New        SideInfo       `json:"new"`
+	Sources    []string       `json:"sources"`
+	Advisories []string       `json:"advisories"`
+	Notes      []string       `json:"notes"`
 }
 
 // SideInfo describes a key on one side of the diff.
@@ -150,96 +144,118 @@ type Skipped struct {
 	Reason  string `json:"reason"`
 	// Ecosystem and Module identify a golang/cargo module skipped only
 	// because its version can't be queried (see sbom.SkippedPackage).
-	Ecosystem string `json:"ecosystem,omitempty"`
-	Module    string `json:"module,omitempty"`
+	Ecosystem sbom.Ecosystem `json:"ecosystem,omitempty"`
+	Module    string         `json:"module,omitempty"`
 }
 
+// key identifies one entry: a vulnerability in a package.
 type key struct {
-	id      string
-	catName string
+	id  string
+	pkg packageID
 }
 
-// presence records, per package CategoryName, which versions a side ships
-// and whether some copy of it could not be checked.
+// packageID identifies a package regardless of its version. The ecosystem
+// is part of it because packages of different ecosystems may share a name.
+type packageID struct {
+	ecosystem sbom.Ecosystem
+	name      string // sbom.Package.FullName()
+}
+
+func idOf(pkg sbom.Package) packageID {
+	return packageID{ecosystem: pkg.Ecosystem, name: pkg.FullName()}
+}
+
+// presence is what one release ships of one package.
 type presence struct {
-	ecosystem string
-	pkg       string
-	versions  map[string]bool
+	versions map[string]bool
+	// unchecked is set if some copy has a version that couldn't be checked.
 	unchecked bool
 }
 
-// Compute compares in.Old with in.New. The result is deterministic: it
-// doesn't depend on the order of packages or findings.
-func Compute(in Input) Result {
-	oldPresent, newPresent := presenceOf(in.Old.Doc), presenceOf(in.New.Doc)
-	oldByKey, newByKey := groupFindings(in.Old.Findings), groupFindings(in.New.Findings)
+// comparedSide is one release, prepared for comparison.
+type comparedSide struct {
+	packages map[packageID]*presence
+	findings map[key][]vuln.Finding
+}
 
+func prepare(s Side) comparedSide {
+	return comparedSide{packages: packagesOf(s.Doc), findings: groupFindings(s.Findings)}
+}
+
+// Compute compares in.Old with in.New. The result doesn't depend on the
+// order of packages or findings.
+//
+// It works on (vulnerability, package) keys rather than on whole
+// vulnerabilities, because the release notes credit a fix to a package.
+// For every key that has a finding on either side, it reduces each side
+// to one State (stateOf) and turns the pair of states into a Bucket
+// (classify).
+func Compute(in Input) Result {
+	oldSide, newSide := prepare(in.Old), prepare(in.New)
 	keys := map[key]bool{}
-	for k := range oldByKey {
+	for k := range oldSide.findings {
 		keys[k] = true
 	}
-	for k := range newByKey {
+	for k := range newSide.findings {
 		keys[k] = true
 	}
 
 	entries := []Entry{}
 	var summary Summary
 	for k := range keys {
-		oldState := stateOf(oldPresent, oldByKey, k)
-		newState := stateOf(newPresent, newByKey, k)
-		bucket, ok := classify(oldState, newState)
-		if !ok {
-			continue
+		entry, ok := compareKey(k, oldSide, newSide)
+		if ok {
+			entries = append(entries, entry)
+			summary.add(entry.Bucket)
 		}
-
-		// classify only reports keys present on at least one side.
-		p := oldPresent[k.catName]
-		if p == nil {
-			p = newPresent[k.catName]
-		}
-
-		all := append(append([]match.Finding{}, oldByKey[k]...), newByKey[k]...)
-		entries = append(entries, Entry{
-			ID:         k.id,
-			Bucket:     bucket,
-			Package:    p.pkg,
-			Ecosystem:  p.ecosystem,
-			Old:        SideInfo{State: oldState, Versions: versionsOf(oldPresent[k.catName])},
-			New:        SideInfo{State: newState, Versions: versionsOf(newPresent[k.catName])},
-			Sources:    collect(all, func(f match.Finding) string { return f.Source }),
-			Advisories: collect(all, func(f match.Finding) string { return f.RefID }),
-			Notes:      collect(all, func(f match.Finding) string { return f.Note }),
-		})
-		summary.add(bucket)
 	}
-
-	sort.Slice(entries, func(i, j int) bool {
-		a, b := entries[i], entries[j]
-		if a.Bucket != b.Bucket {
-			return bucketOrder[a.Bucket] < bucketOrder[b.Bucket]
-		}
-		if a.Package != b.Package {
-			return a.Package < b.Package
-		}
-		if a.Ecosystem != b.Ecosystem {
-			return a.Ecosystem < b.Ecosystem
-		}
-		return a.ID < b.ID
+	slices.SortFunc(entries, func(a, b Entry) int {
+		return cmp.Or(
+			cmp.Compare(slices.Index(bucketOrder, a.Bucket), slices.Index(bucketOrder, b.Bucket)),
+			cmp.Compare(a.Package, b.Package),
+			cmp.Compare(a.Ecosystem, b.Ecosystem),
+			cmp.Compare(a.ID, b.ID),
+		)
 	})
 
 	return Result{
 		SchemaVersion: SchemaVersion,
 		Summary:       summary,
 		Entries:       entries,
-		NotChecked: NotChecked{
-			Old: skippedOf(in.Old.Doc.Skipped),
-			New: skippedOf(in.New.Doc.Skipped),
-		},
+		NotChecked:    NotChecked{Old: skippedOf(in.Old.Doc.Skipped), New: skippedOf(in.New.Doc.Skipped)},
 	}
 }
 
-// classify applies the bucket rules in order. ok is false for keys that
-// are not worth reporting (e.g. fixed on both sides).
+// compareKey builds the entry for k. ok is false if k is not worth
+// reporting, e.g. because it is fixed on both sides.
+func compareKey(k key, oldSide, newSide comparedSide) (Entry, bool) {
+	oldState, newState := oldSide.stateOf(k), newSide.stateOf(k)
+	bucket, ok := classify(oldState, newState)
+	if !ok {
+		return Entry{}, false
+	}
+
+	var sources, advisories, notes []string
+	for _, finding := range append(slices.Clone(oldSide.findings[k]), newSide.findings[k]...) {
+		sources = append(sources, finding.Source)
+		advisories = append(advisories, finding.RefID)
+		notes = append(notes, finding.Note)
+	}
+	return Entry{
+		ID:         k.id,
+		Bucket:     bucket,
+		Package:    k.pkg.name,
+		Ecosystem:  k.pkg.ecosystem,
+		Old:        SideInfo{State: oldState, Versions: versionsOf(oldSide.packages[k.pkg])},
+		New:        SideInfo{State: newState, Versions: versionsOf(newSide.packages[k.pkg])},
+		Sources:    sortedNonEmpty(sources),
+		Advisories: sortedNonEmpty(advisories),
+		Notes:      sortedNonEmpty(notes),
+	}, true
+}
+
+// classify applies the bucket rules in order. ok is false for changes not
+// worth reporting.
 func classify(oldState, newState State) (Bucket, bool) {
 	switch {
 	case oldState == StateAffected && (newState == StateFixed || newState == StateNotAffected || newState == StateClean):
@@ -248,7 +264,7 @@ func classify(oldState, newState State) (Bucket, bool) {
 		return BucketRemoved, true
 	case oldState == StateAffected && newState == StateAffected:
 		return BucketStillAffected, true
-	case unknown(oldState) || unknown(newState):
+	case isUnknown(oldState) || isUnknown(newState):
 		// Checked before "introduced": an old state that couldn't be
 		// evaluated doesn't show the vulnerability is new.
 		return BucketReview, true
@@ -258,7 +274,7 @@ func classify(oldState, newState State) (Bucket, bool) {
 	return "", false
 }
 
-func unknown(s State) bool {
+func isUnknown(s State) bool {
 	return s == StateUnderInvestigation || s == StateUnchecked
 }
 
@@ -277,119 +293,96 @@ func (s *Summary) add(b Bucket) {
 	}
 }
 
-func presenceOf(doc sbom.Document) map[string]*presence {
-	m := map[string]*presence{}
-	get := func(p sbom.Package) *presence {
-		pr := m[p.CategoryName()]
-		if pr == nil {
-			pr = &presence{ecosystem: ecosystemOf(p), pkg: displayPackage(p), versions: map[string]bool{}}
-			m[p.CategoryName()] = pr
-		}
-		pr.versions[p.Version] = true
-		return pr
-	}
-	for _, p := range append(append([]sbom.Package{}, doc.Packages...), doc.OSVPackages...) {
-		get(p)
-	}
-	for _, sk := range doc.Skipped {
-		if sk.Module != "" {
-			get(sbom.Package{Category: sk.Ecosystem, Name: sk.Module, Version: sk.Version}).unchecked = true
-		}
-	}
-	return m
-}
-
-// ecosystemOf returns "ebuild" for Portage packages and the purl type for
-// golang/cargo packages (which sbom.Load stores in Category).
-func ecosystemOf(p sbom.Package) string {
-	if p.Category == "golang" || p.Category == "cargo" {
-		return p.Category
-	}
-	return "ebuild"
-}
-
-func displayPackage(p sbom.Package) string {
-	if ecosystemOf(p) == "ebuild" {
-		return p.CategoryName()
-	}
-	return p.Name
-}
-
-func groupFindings(findings []match.Finding) map[key][]match.Finding {
-	m := map[key][]match.Finding{}
-	for _, f := range findings {
-		k := key{id: f.CVE, catName: f.Package.CategoryName()}
-		m[k] = append(m[k], f)
-	}
-	return m
-}
-
-// stateOf returns the most severe state of k on one side. A copy that
-// couldn't be checked makes the side unchecked unless a finding already
-// shows it affected.
-func stateOf(present map[string]*presence, byKey map[key][]match.Finding, k key) State {
-	p := present[k.catName]
-	if p == nil {
+// stateOf returns the state of k on this side: the most severe status of
+// its findings. A copy that couldn't be checked makes it unchecked, unless
+// a finding already shows it affected.
+func (s comparedSide) stateOf(k key) State {
+	pkg := s.packages[k.pkg]
+	if pkg == nil {
 		return StateAbsent
 	}
-	findings := byKey[k]
+	findings := s.findings[k]
 	if len(findings) == 0 {
-		if p.unchecked {
+		if pkg.unchecked {
 			return StateUnchecked
 		}
 		return StateClean
 	}
-	worst := findings[0].Status
-	for _, f := range findings[1:] {
-		if match.Severity(f.Status) < match.Severity(worst) {
-			worst = f.Status
-		}
-	}
-	if worst != match.StatusAffected && p.unchecked {
+	worst := slices.MinFunc(findings, func(a, b vuln.Finding) int {
+		return vuln.Severity(a.Status) - vuln.Severity(b.Status)
+	}).Status
+	if worst != vuln.StatusAffected && pkg.unchecked {
 		return StateUnchecked
 	}
 	return State(worst)
 }
 
-func versionsOf(p *presence) []string {
-	out := []string{}
-	if p == nil {
-		return out
+// packagesOf lists what doc ships, including copies that couldn't be checked.
+func packagesOf(doc sbom.Document) map[packageID]*presence {
+	packages := map[packageID]*presence{}
+	for _, pkg := range slices.Concat(doc.Ebuilds, doc.Modules) {
+		addPresence(packages, pkg)
 	}
-	for v := range p.versions {
-		out = append(out, v)
+	for _, skipped := range doc.Skipped {
+		if skipped.Module != "" {
+			pkg := sbom.Package{Ecosystem: skipped.Ecosystem, Name: skipped.Module, Version: skipped.Version}
+			addPresence(packages, pkg).unchecked = true
+		}
 	}
-	sort.Strings(out)
-	return out
+	return packages
 }
 
-// collect returns the sorted, deduplicated, non-empty values of field.
-func collect(findings []match.Finding, field func(match.Finding) string) []string {
-	seen := map[string]bool{}
-	out := []string{}
-	for _, f := range findings {
-		if v := field(f); v != "" && !seen[v] {
-			seen[v] = true
-			out = append(out, v)
-		}
+func addPresence(packages map[packageID]*presence, pkg sbom.Package) *presence {
+	entry := packages[idOf(pkg)]
+	if entry == nil {
+		entry = &presence{versions: map[string]bool{}}
+		packages[idOf(pkg)] = entry
 	}
-	sort.Strings(out)
-	return out
+	entry.versions[pkg.Version] = true
+	return entry
 }
 
-func skippedOf(in []sbom.SkippedPackage) []Skipped {
-	out := make([]Skipped, 0, len(in))
-	for _, s := range in {
-		out = append(out, Skipped{Name: s.Name, Version: s.Version, PURL: s.PURL, Reason: s.Reason, Ecosystem: s.Ecosystem, Module: s.Module})
+func groupFindings(findings []vuln.Finding) map[key][]vuln.Finding {
+	grouped := map[key][]vuln.Finding{}
+	for _, finding := range findings {
+		k := key{id: finding.CVE, pkg: idOf(finding.Package)}
+		grouped[k] = append(grouped[k], finding)
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Name != out[j].Name {
-			return out[i].Name < out[j].Name
+	return grouped
+}
+
+// versionsOf returns the sorted versions shipped, or an empty list (which
+// encodes as [] rather than null in JSON).
+func versionsOf(pkg *presence) []string {
+	if pkg == nil {
+		return []string{}
+	}
+	return slices.Sorted(maps.Keys(pkg.versions))
+}
+
+// sortedNonEmpty returns the distinct non-empty values, sorted. The result
+// is never nil, so that it encodes as [] in JSON.
+func sortedNonEmpty(values []string) []string {
+	result := []string{}
+	for _, value := range values {
+		if value != "" {
+			result = append(result, value)
 		}
-		if out[i].Version != out[j].Version {
-			return out[i].Version < out[j].Version
+	}
+	slices.Sort(result)
+	return slices.Compact(result)
+}
+
+func skippedOf(packages []sbom.SkippedPackage) []Skipped {
+	skipped := make([]Skipped, len(packages))
+	for i, pkg := range packages {
+		skipped[i] = Skipped{
+			Name: pkg.Name, Version: pkg.Version, PURL: pkg.PURL, Reason: pkg.Reason,
+			Ecosystem: pkg.Ecosystem, Module: pkg.Module,
 		}
-		return out[i].PURL < out[j].PURL
+	}
+	slices.SortFunc(skipped, func(a, b Skipped) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Version, b.Version), cmp.Compare(a.PURL, b.PURL))
 	})
-	return out
+	return skipped
 }

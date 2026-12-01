@@ -1,18 +1,13 @@
 package cli
 
 import (
-	"context"
 	"fmt"
 	"time"
 
+	"github.com/flatcar/vex-automation/internal/source/glsa"
 	"github.com/spf13/cobra"
-
-	"github.com/flatcar/vex-automation/internal/glsasync"
 )
 
-// newSyncGLSACmd builds the "sync-glsa" subcommand: a convenience wrapper
-// so a user doesn't have to manually locate or maintain their own copy of
-// the upstream GLSA corpus before running "generate --glsa-dir".
 func newSyncGLSACmd() *cobra.Command {
 	var (
 		dest    string
@@ -23,48 +18,52 @@ func newSyncGLSACmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "sync-glsa",
 		Short: "Download or update a local mirror of the upstream Gentoo GLSA corpus",
-		Long: `sync-glsa clones (on first run) or fast-forwards (on later runs) a local
+		Long: `sync-glsa clones (on first run) or updates (on later runs) a local
 directory containing every upstream Gentoo GLSA *.xml advisory, so you don't
 have to source or keep one up to date by hand before running "generate
---glsa-dir".
+--glsa-dir". An update makes the directory match upstream exactly, so any
+other files in it are removed.
 
-It shells out to "git" against the same corpus Gentoo publishes at
-` + glsasync.DefaultRepoURL + `, rather than
-re-fetching or re-parsing individual files itself.`,
+It uses a built-in git implementation, so git does not need to be
+installed, and reads the same corpus Gentoo publishes at
+` + glsa.DefaultRepoURL + `.
+You can also clone that repository yourself
+(git clone --depth 1 <url> glsa-data) and pass it to --glsa-dir.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			ctx := cmd.Context()
-			if timeout > 0 {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, timeout)
-				defer cancel()
-			}
-			res, err := glsasync.Sync(ctx, dest, repo, cmd.ErrOrStderr())
+			ctx, cancel := withTimeout(cmd.Context(), timeout)
+			defer cancel()
+			result, err := glsa.Sync(ctx, dest, repo, cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
-			out := cmd.OutOrStdout()
-			switch {
-			case res.Cloned:
-				_, err = fmt.Fprintf(out, "Cloned GLSA mirror at %s (%d advisories, %s)\n", res.Dest, res.FileCount, short(res.NewCommit))
-			case res.OldCommit == "":
-				_, err = fmt.Fprintf(out, "Updated GLSA mirror at %s (%d advisories, now at %s)\n", res.Dest, res.FileCount, short(res.NewCommit))
-			case res.OldCommit == res.NewCommit:
-				_, err = fmt.Fprintf(out, "GLSA mirror at %s is already up to date (%d advisories)\n", res.Dest, res.FileCount)
-			default:
-				_, err = fmt.Fprintf(out, "Updated GLSA mirror at %s (%d advisories, %s -> %s)\n", res.Dest, res.FileCount, short(res.OldCommit), short(res.NewCommit))
-			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), describeSync(result))
 			return err
 		},
 	}
 
 	cmd.Flags().StringVar(&dest, "dest", "glsa-data", "local directory to sync the GLSA corpus into")
-	cmd.Flags().StringVar(&repo, "repo", glsasync.DefaultRepoURL, "upstream GLSA git repository to sync from")
-	cmd.Flags().DurationVar(&timeout, "timeout", glsasync.DefaultTimeout, "maximum time to allow the clone/update to run")
+	cmd.Flags().StringVar(&repo, "repo", glsa.DefaultRepoURL, "upstream GLSA git repository to sync from")
+	cmd.Flags().DurationVar(&timeout, "timeout", glsa.DefaultTimeout, "maximum time to allow the clone/update to run")
 
 	return cmd
 }
 
+// describeSync summarizes what Sync did in one line.
+func describeSync(result glsa.SyncResult) string {
+	switch {
+	case result.Cloned:
+		return fmt.Sprintf("Cloned GLSA mirror at %s (%d advisories, %s)", result.Dest, result.FileCount, short(result.NewCommit))
+	case result.OldCommit == "":
+		return fmt.Sprintf("Updated GLSA mirror at %s (%d advisories, now at %s)", result.Dest, result.FileCount, short(result.NewCommit))
+	case result.OldCommit == result.NewCommit:
+		return fmt.Sprintf("GLSA mirror at %s is already up to date (%d advisories)", result.Dest, result.FileCount)
+	default:
+		return fmt.Sprintf("Updated GLSA mirror at %s (%d advisories, %s -> %s)", result.Dest, result.FileCount, short(result.OldCommit), short(result.NewCommit))
+	}
+}
+
+// short abbreviates a commit hash for display.
 func short(commit string) string {
 	if len(commit) > 12 {
 		return commit[:12]

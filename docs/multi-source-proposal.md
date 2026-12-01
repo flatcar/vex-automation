@@ -5,7 +5,9 @@
 > `internal/kernelcve` and `internal/osssecurity` remain deferred, not committed to any phase.
 > The rest of this document is preserved as originally written for its design rationale; only
 > the diagrams and tables directly describing OSV.dev's status have been updated to reflect
-> that it is now implemented.
+> that it is now implemented. Package paths here predate the layout in Decision Log #12:
+> `internal/glsa` and `internal/match` became `internal/source/glsa`, `internal/osv` became
+> `internal/source/osv`, and a new source would go under `internal/source/`.
 
 > Companion to [`plan.md`](./plan.md) (Decision Log #2, Future Phase candidates §7, Open
 > Question #8) and [`current-state.md`](./current-state.md). GLSA-based matching (Phase 1)
@@ -104,7 +106,7 @@ AI-based judgment call.
 ## 4. Proposed design
 
 Mirror the existing `internal/glsa` → `internal/match` shape: each new source gets its own
-package that parses upstream data into `match.Finding`-compatible records, so `match.Run` and
+package that parses upstream data into `match.Finding`-compatible records, so `match.RunGLSA` and
 `vexgen.Build` don't need to change.
 
 ```mermaid
@@ -188,7 +190,7 @@ with overlapping scope are added:
 
 ```mermaid
 sequenceDiagram
-    participant M as match.Run
+    participant M as match.RunGLSA
     participant D as Dedup (new)
     participant V as vexgen.Build
 
