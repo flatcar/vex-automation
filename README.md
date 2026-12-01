@@ -153,7 +153,7 @@ Each CVE gets one statement. Its status follows `glsa-check`: a version in an
 `<unaffected>` range is `fixed`, otherwise a version in a `<vulnerable>` range is
 `affected`. A version in neither is `fixed` if it is newer than a fix (e.g. samba 4.22 against
 `rge 4.11.6`) and `not_affected` (justification `vulnerable_code_not_present`) otherwise.
-If the installed version can't be evaluated (unparseable version, or a range restricted to
+If the installed version can't be evaluated (unparsable version, or a range restricted to
 a SLOT that can't be inferred, since the SBOM doesn't record slots) the status is `under_investigation` with
 the reason in `status_notes`. This includes a version that only such a range shows to be fixed,
 because in another slot it would be `not_affected`. A numeric slot such as `3.12` is inferred to be the installed
