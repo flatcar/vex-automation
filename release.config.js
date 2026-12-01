@@ -2,12 +2,20 @@
 // main, commits the CHANGELOG.md update straight to main, tags vX.Y.Z and
 // creates the GitHub Release. goreleaser then attaches the build artifacts
 // in the same workflow run (.github/workflows/release.yml).
+
+// The default Angular parser ignores `type!:` headers. Recognise them as
+// breaking changes, as release-please did, so a `feat!:` / `fix(cli)!:` PR
+// title alone triggers a major release and shows up in the release notes.
+const parserOpts = {
+  breakingHeaderPattern: /^(\w*)(?:\((.*)\))?!: (.*)$/,
+};
+
 const config = {
   branches: ['main'],
 
   plugins: [
-    '@semantic-release/commit-analyzer',
-    '@semantic-release/release-notes-generator',
+    ['@semantic-release/commit-analyzer', { parserOpts }],
+    ['@semantic-release/release-notes-generator', { parserOpts }],
     [
       '@semantic-release/changelog',
       {

@@ -64,6 +64,9 @@ checksum:
 # maintaining the same logic in two places.
 release:
   mode: keep-existing
+  # Lets a manual rebuild (release.yml workflow_dispatch) overwrite assets
+  # that a failed earlier attempt already uploaded.
+  replace_existing_artifacts: true
 
 changelog:
   disable: true
