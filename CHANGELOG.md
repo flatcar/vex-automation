@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.1](https://github.com/flatcar/vex-automation/compare/v2.2.0...v2.2.1) (2026-12-01)
+
+### Bug Fixes
+
+* **ci:** release with semantic-release, without a Release PR ([#19](https://github.com/flatcar/vex-automation/issues/19)) ([6b1a9e5](https://github.com/flatcar/vex-automation/commit/6b1a9e5e8f5abb2f33b1f7f4b7137eaca1b5d8e8)), closes [#21](https://github.com/flatcar/vex-automation/issues/21) [flatcar/safe-settings-admin#34](https://github.com/flatcar/safe-settings-admin/issues/34)
+
 ## [2.2.0](https://github.com/flatcar/vex-automation/compare/v2.1.0...v2.2.0) (2026-11-26)
 
 
