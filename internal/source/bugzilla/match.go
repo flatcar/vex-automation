@@ -12,9 +12,12 @@ import (
 	"github.com/flatcar/vex-automation/internal/vuln"
 )
 
+// Recognize Gentoo category families, not arbitrary hyphenated vulnerability prose.
+const categoryPattern = `(?:(?:acct|app|cross|dev|games|gnome|gnustep|gui|kde|llvm|lxde|lxqt|mail|mate|media|net|perl|sci|sec|sys|www|x11|xfce)-[a-z0-9+_.-]+|virtual)`
+
 var (
-	packageName    = regexp.MustCompile(`^[a-z0-9][a-z0-9+_.-]*/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
-	packageMention = regexp.MustCompile(`(?:[a-z0-9]+-[a-z0-9+_.-]+|virtual)/[a-zA-Z0-9][a-zA-Z0-9+_-]*`)
+	packageName    = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
+	packageMention = regexp.MustCompile(categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*|\{)`)
 	summaryURL     = regexp.MustCompile(`https?://\S+`)
 	cveAlias       = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 )
@@ -69,7 +72,7 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 }
 
 func summaryPackage(summary string) (string, bool) {
-	// Gentoo categories contain a hyphen, except virtual. Ignore URL paths.
+	// Ignore URL paths, but count brace-led package lists as ambiguous mentions.
 	if len(packageMention.FindAllString(summaryURL.ReplaceAllString(summary, ""), -1)) != 1 {
 		return "", false
 	}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,12 +59,11 @@ func (c *Client) Fetch(ctx context.Context) (Snapshot, error) {
 
 func fetchBugs(ctx context.Context, client *http.Client, base string) ([]Bug, error) {
 	bugs := []Bug{}
-	seen := map[int]bool{}
-	offset := 0
+	lastID := 0
 	for page := 0; page < maxPages; page++ {
 		query := url.Values{
 			"product": {Product}, "component": {Component}, "limit": {strconv.Itoa(pageSize)},
-			"offset": {strconv.Itoa(offset)}, "order": {"bug_id"},
+			"f1": {"bug_id"}, "o1": {"greaterthan"}, "v1": {strconv.Itoa(lastID)}, "order": {"bug_id"},
 			"include_fields": {"id,alias,summary,product,component,status,resolution,creation_time,last_change_time,url,see_also,dupe_of"},
 		}
 		var response struct {
@@ -79,21 +77,15 @@ func fetchBugs(ctx context.Context, client *http.Client, base string) ([]Bug, er
 		}
 		batch := *response.Bugs
 		if len(batch) == 0 {
-			slices.SortFunc(bugs, func(a, b Bug) int { return a.ID - b.ID })
 			return bugs, nil
 		}
-		added := 0
 		for _, bug := range batch {
-			if seen[bug.ID] {
-				continue
+			if bug.ID <= lastID {
+				return nil, fmt.Errorf("bugzilla: search did not advance beyond bug %d", lastID)
 			}
-			seen[bug.ID], added = true, added+1
+			lastID = bug.ID
 			bugs = append(bugs, bug)
 		}
-		if added == 0 {
-			return nil, fmt.Errorf("bugzilla: search repeated a page without new bugs at offset %d", offset)
-		}
-		offset += len(batch)
 	}
 	return nil, fmt.Errorf("bugzilla: search exceeded %d pages", maxPages)
 }

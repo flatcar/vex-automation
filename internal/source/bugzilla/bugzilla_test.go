@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -47,10 +48,10 @@ func TestFetchFollowsCappedPagesAndIncludesClosedBugs(t *testing.T) {
 			t.Errorf("incorrect scope: %v", q)
 		}
 		bugs := []Bug{}
-		if q.Get("offset") == "0" {
+		if q.Get("v1") == "0" {
 			bugs = append(bugs, bug)
-		} else if q.Get("offset") != "1" {
-			t.Errorf("offset = %s, want 1 after capped page", q.Get("offset"))
+		} else if q.Get("v1") != "123" {
+			t.Errorf("cursor = %s, want 123 after capped page", q.Get("v1"))
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"bugs": bugs})
 	}))
@@ -90,7 +91,7 @@ func TestFetchMissingCommentsAndRepeatedPagesFail(t *testing.T) {
 					return
 				}
 				bugs := []Bug{}
-				if !missingComments || r.URL.Query().Get("offset") == "0" {
+				if !missingComments || r.URL.Query().Get("v1") == "0" {
 					bugs = append(bugs, testBug(123, "sys-fs/fuse: issue"))
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"bugs": bugs})
@@ -100,6 +101,57 @@ func TestFetchMissingCommentsAndRepeatedPagesFail(t *testing.T) {
 				t.Fatal("expected incomplete collection to fail")
 			}
 		})
+	}
+}
+
+func TestFetchKeepsReportsWhenEarlierBugLeavesScope(t *testing.T) {
+	first := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ids := []int{2, 3}
+		if first {
+			ids, first = []int{1, 2, 3}, false
+		}
+		q := r.URL.Query()
+		if q.Has("v1") {
+			after, _ := strconv.Atoi(q.Get("v1"))
+			for len(ids) > 0 && ids[0] <= after {
+				ids = ids[1:]
+			}
+		} else {
+			offset, _ := strconv.Atoi(q.Get("offset"))
+			ids = ids[min(offset, len(ids)):]
+		}
+		bugs := []Bug{}
+		for _, id := range ids[:min(2, len(ids))] {
+			bugs = append(bugs, testBug(id, "sys-libs/zlib: issue"))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"bugs": bugs})
+	}))
+	defer server.Close()
+	bugs, err := fetchBugs(t.Context(), server.Client(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bugs) != 3 || bugs[2].ID != 3 {
+		t.Fatalf("silently skipped a report after scope change: %+v", bugs)
+	}
+}
+
+func TestMatchDecodesInstalledEbuildNames(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sbom.json")
+	const purl = "pkg:ebuild/dev-libs/libsigc%2B%2B@3.0"
+	if err := os.WriteFile(path, []byte(`{"spdxVersion":"SPDX-2.3","packages":[{
+		"name":"libsigc++","versionInfo":"3.0","externalRefs":[
+			{"referenceType":"purl","referenceLocator":"`+purl+`"}]}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := sbom.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	findings, unresolved := testSnapshot(testBug(123, "dev-libs/libsigc++: issue")).Match(doc.Ebuilds)
+	if len(findings) != 1 || len(unresolved) != 0 || findings[0].Package.PURL != purl {
+		t.Fatalf("lost encoded package identity: findings=%+v unresolved=%+v", findings, unresolved)
 	}
 }
 
@@ -195,6 +247,8 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"<media-fonts/font-bh-100dpi-1.0-r2: issue":                  "media-fonts/font-bh-100dpi",
 		"<dev-libs/openssl-{3.5.10,4.1.1}: issue":                    "dev-libs/openssl",
 		"sys-libs/zlib: out-of-bounds read/write":                    "sys-libs/zlib",
+		"sys-libs/zlib: use-after-free/double-free":                  "sys-libs/zlib",
+		"sys-libs/zlib: CVE-2026-1234/CVE-2026-5678":                 "sys-libs/zlib",
 		"sys-libs/zlib: https://example.org/advisory/sys-libs/other": "sys-libs/zlib",
 	} {
 		got, ok := summaryPackage(summary)
@@ -208,6 +262,8 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 	for _, summary := range []string{
 		"sys-libs/zlib and dev-libs/other: issue",
 		"sys-libs/zlib: also affects virtual/libc",
+		"sys-libs/zlib and dev-libs/{openssl,libressl}: vulnerabilities",
+		"read/write overflow in sys-libs/zlib",
 		"<media-libs/gst-plugins-{bad,base}-1.26.11: issue",
 	} {
 		if name, ok := summaryPackage(summary); ok {

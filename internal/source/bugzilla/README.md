@@ -5,7 +5,8 @@ This source associates those reports with exact ebuild packages in a release
 SBOM. It does not interpret prose as affected/fixed ranges.
 
 `sync-bugzilla` saves all public `Gentoo Security` / `Vulnerabilities` bugs,
-including resolved reports, with their public comments. Search is paginated;
+including resolved reports, with their public comments. Search advances by
+ascending bug ID rather than shifting result offsets;
 comments are fetched in batches of 50 with four requests in flight. Failed
 requests, missing response fields and Bugzilla API faults fail the sync. Only a
 complete, validated snapshot replaces the previous file. A snapshot is a captured
@@ -27,8 +28,9 @@ with a complete Gentoo version or version list. Portage's existing parser
 recognises version syntax; it does not establish applicability. Package-name
 brace expansions and multiple-package reports stay unresolved. Direct CVE aliases
 produce separate findings; a report without one uses `GENTOO-BUG-<id>`.
-URL paths and slash-separated prose such as `read/write` are not additional
-package references.
+The prefix and additional-package scan use the same known Gentoo category
+families. Unsupported prefixes stay unresolved. URL paths and slash-separated
+vulnerability/CVE prose are not additional packages; brace-led package lists are.
 
 Every match is an `under_investigation` candidate, regardless of bug resolution
 or installed version. `vuln.Resolve` attaches candidates to evaluated findings

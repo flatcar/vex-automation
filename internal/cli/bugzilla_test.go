@@ -160,7 +160,7 @@ func TestSyncBugzillaRejectsIncompleteEvidence(t *testing.T) {
 					return
 				}
 				bugs := []any{}
-				if r.URL.Query().Get("offset") == "0" {
+				if r.URL.Query().Get("v1") == "0" {
 					bugs = append(bugs, bug)
 				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"bugs": bugs})
