@@ -17,7 +17,7 @@ const categoryPattern = `(?:(?:acct|app|cross|dev|games|gnome|gnustep|gui|kde|ll
 
 var (
 	packageName    = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
-	packageMention = regexp.MustCompile(categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*|\{)`)
+	packageMention = regexp.MustCompile(categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}\s]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
 	summaryURL     = regexp.MustCompile(`https?://\S+`)
 	cveAlias       = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 )
@@ -72,15 +72,33 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 }
 
 func summaryPackage(summary string) (string, bool) {
-	// Ignore URL paths, but count brace-led package lists as ambiguous mentions.
-	if len(packageMention.FindAllString(summaryURL.ReplaceAllString(summary, ""), -1)) != 1 {
-		return "", false
-	}
-	fields := strings.Fields(strings.TrimLeft(strings.TrimSpace(summary), "<>=~"))
+	prefix, _, _ := strings.Cut(summary, ":")
+	fields := strings.Fields(strings.TrimLeft(strings.TrimSpace(prefix), "<>=~"))
 	if len(fields) == 0 {
 		return "", false
 	}
-	token, _, _ := strings.Cut(fields[0], ":")
+	name, ok := packageToken(fields[0])
+	if !ok {
+		return "", false
+	}
+	for i := 1; i < len(fields) && slices.Contains([]string{"and", "or", "&", ",", "/"}, fields[i]); i += 2 {
+		if i+1 >= len(fields) {
+			return "", false
+		}
+		if other, ok := packageToken(strings.TrimLeft(fields[i+1], "<>=~")); !ok || other != name {
+			return "", false
+		}
+	}
+	mentions := packageMention.FindAllString(summaryURL.ReplaceAllString(summary, ""), -1)
+	for _, mention := range mentions {
+		if other, ok := packageToken(strings.TrimRight(mention, ".")); !ok || other != name {
+			return "", false
+		}
+	}
+	return name, len(mentions) > 0
+}
+
+func packageToken(token string) (string, bool) {
 	if name, versions, found := strings.Cut(token, "-{"); found {
 		if !strings.HasSuffix(versions, "}") {
 			return "", false

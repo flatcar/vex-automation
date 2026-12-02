@@ -21,7 +21,7 @@ import (
 )
 
 func testBug(id int, summary string, aliases ...string) Bug {
-	return Bug{ID: id, Summary: summary, Alias: append([]string{}, aliases...), Product: Product, Component: Component, Comments: []Comment{},
+	return Bug{ID: id, Summary: summary, Status: "CONFIRMED", Alias: append([]string{}, aliases...), Product: Product, Component: Component, Comments: []Comment{},
 		Created: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Modified: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)}
 }
 
@@ -205,6 +205,7 @@ func TestSnapshotRoundTripAndValidation(t *testing.T) {
 		func(s *Snapshot) { s.SchemaVersion++ },
 		func(s *Snapshot) { s.Bugs = append(s.Bugs, s.Bugs[0]) },
 		func(s *Snapshot) { s.Bugs[0].Product = "Other" },
+		func(s *Snapshot) { s.Bugs[0].Status = "" },
 		func(s *Snapshot) { s.Completed = s.Started.Add(-time.Hour) },
 	} {
 		s := testSnapshot(testBug(123, "sys-fs/fuse: issue"))
@@ -249,6 +250,10 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"sys-libs/zlib: out-of-bounds read/write":                    "sys-libs/zlib",
 		"sys-libs/zlib: use-after-free/double-free":                  "sys-libs/zlib",
 		"sys-libs/zlib: CVE-2026-1234/CVE-2026-5678":                 "sys-libs/zlib",
+		"sys-libs/zlib: issue affects sys-libs/zlib":                 "sys-libs/zlib",
+		"dev-libs/openssl and dev-libs/openssl: issue":               "dev-libs/openssl",
+		"sys-libs/zlib-1.2: issue affects sys-libs/zlib-1.3":         "sys-libs/zlib",
+		"sys-libs/zlib: issue affects sys-libs/zlib.":                "sys-libs/zlib",
 		"sys-libs/zlib: https://example.org/advisory/sys-libs/other": "sys-libs/zlib",
 	} {
 		got, ok := summaryPackage(summary)
@@ -264,6 +269,9 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"sys-libs/zlib: also affects virtual/libc",
 		"sys-libs/zlib and dev-libs/{openssl,libressl}: vulnerabilities",
 		"read/write overflow in sys-libs/zlib",
+		"dev-libs/openssl and libressl: vulnerabilities",
+		"dev-libs/openssl or libressl: vulnerabilities",
+		"dev-libs/openssl & libressl: vulnerabilities",
 		"<media-libs/gst-plugins-{bad,base}-1.26.11: issue",
 	} {
 		if name, ok := summaryPackage(summary); ok {
@@ -306,6 +314,47 @@ func TestLoadRejectsMissingEvidenceFields(t *testing.T) {
 					t.Fatal("accepted incomplete evidence")
 				}
 			})
+		}
+	}
+}
+
+func TestLoadRejectsMissingReportState(t *testing.T) {
+	bug := testBug(123, "sys-libs/zlib: issue")
+	bug.Status = "CONFIRMED"
+	encoded, err := json.Marshal(testSnapshot(bug))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"status", "resolution", "see_also", "url", "dupe_of"} {
+		t.Run(field, func(t *testing.T) {
+			var raw map[string]any
+			if err := json.Unmarshal(encoded, &raw); err != nil {
+				t.Fatal(err)
+			}
+			delete(raw["bugs"].([]any)[0].(map[string]any), field)
+			invalid, err := json.Marshal(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "snapshot.json")
+			if err := os.WriteFile(path, invalid, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := Load(path); err == nil {
+				t.Fatal("accepted missing report state/link field")
+			}
+		})
+	}
+}
+
+func TestBugAllowsEmptyReportStateFields(t *testing.T) {
+	for _, raw := range []string{
+		`{"id":123,"alias":[],"status":"CONFIRMED","resolution":null,"see_also":null,"url":null,"dupe_of":null}`,
+		`{"id":123,"alias":[],"status":"CONFIRMED","resolution":"","see_also":[],"url":"","dupe_of":null}`,
+	} {
+		var bug Bug
+		if err := json.Unmarshal([]byte(raw), &bug); err != nil {
+			t.Fatalf("rejected explicit empty/null state fields: %v", err)
 		}
 	}
 }

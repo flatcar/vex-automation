@@ -50,17 +50,39 @@ type Comment struct {
 	Private bool      `json:"is_private"`
 }
 
-// UnmarshalJSON requires aliases at both REST and snapshot decoding boundaries.
+// UnmarshalJSON requires report identity and state at REST and snapshot boundaries.
 func (b *Bug) UnmarshalJSON(data []byte) error {
 	type fields Bug
-	var decoded fields
+	var decoded struct {
+		fields
+		Resolution  json.RawMessage `json:"resolution"`
+		SeeAlso     json.RawMessage `json:"see_also"`
+		URL         json.RawMessage `json:"url"`
+		DuplicateOf json.RawMessage `json:"dupe_of"`
+	}
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
 	}
 	if decoded.Alias == nil {
 		return fmt.Errorf("bugzilla: missing aliases for bug %d", decoded.ID)
 	}
-	*b = Bug(decoded)
+	if strings.TrimSpace(decoded.Status) == "" || len(decoded.Resolution) == 0 || len(decoded.SeeAlso) == 0 ||
+		len(decoded.URL) == 0 || len(decoded.DuplicateOf) == 0 {
+		return fmt.Errorf("bugzilla: missing status, resolution, links or duplicate target for bug %d", decoded.ID)
+	}
+	if err := json.Unmarshal(decoded.Resolution, &decoded.fields.Resolution); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(decoded.SeeAlso, &decoded.fields.SeeAlso); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(decoded.URL, &decoded.fields.URL); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(decoded.DuplicateOf, &decoded.fields.DuplicateOf); err != nil {
+		return err
+	}
+	*b = Bug(decoded.fields)
 	return nil
 }
 
@@ -129,7 +151,7 @@ func (s Snapshot) Validate() error {
 }
 
 func validateBug(bug Bug) error {
-	if bug.ID <= 0 || strings.TrimSpace(bug.Summary) == "" || bug.Product != Product || bug.Component != Component ||
+	if bug.ID <= 0 || strings.TrimSpace(bug.Summary) == "" || strings.TrimSpace(bug.Status) == "" || bug.Product != Product || bug.Component != Component ||
 		bug.Created.IsZero() || bug.Modified.Before(bug.Created) {
 		return fmt.Errorf("bugzilla: invalid or incorrectly scoped bug %d", bug.ID)
 	}

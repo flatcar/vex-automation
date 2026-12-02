@@ -21,10 +21,10 @@ func writeBugzillaSnapshot(t *testing.T, path string) {
 	now := time.Now().UTC()
 	snapshot := bugzilla.Snapshot{SchemaVersion: 1, Complete: true, BaseURL: bugzilla.DefaultBaseURL,
 		Product: bugzilla.Product, Component: bugzilla.Component, Started: now, Completed: now,
-		Bugs: []bugzilla.Bug{{ID: 123, Product: bugzilla.Product, Component: bugzilla.Component,
+		Bugs: []bugzilla.Bug{{ID: 123, Status: "CONFIRMED", Product: bugzilla.Product, Component: bugzilla.Component,
 			Summary: "sys-fs/fuse: security report", Alias: []string{"CVE-2026-33150", "CVE-2026-99999"},
 			Created: now, Modified: now, Comments: []bugzilla.Comment{}},
-			{ID: 124, Product: bugzilla.Product, Component: bugzilla.Component,
+			{ID: 124, Status: "CONFIRMED", Product: bugzilla.Product, Component: bugzilla.Component,
 				Summary: "ambiguous package", Alias: []string{}, Created: now, Modified: now, Comments: []bugzilla.Comment{}},
 		}}
 	if err := snapshot.Save(path); err != nil {
@@ -131,6 +131,12 @@ func TestSyncBugzillaRejectsIncompleteEvidence(t *testing.T) {
 		{"null count", "count", false},
 		{"missing privacy", "is_private", true},
 		{"null privacy", "is_private", false},
+		{"missing status", "status", true},
+		{"null status", "status", false},
+		{"missing resolution", "resolution", true},
+		{"missing see also", "see_also", true},
+		{"missing URL", "url", true},
+		{"missing duplicate target", "dupe_of", true},
 		{"explicit empty values", "", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -138,11 +144,12 @@ func TestSyncBugzillaRejectsIncompleteEvidence(t *testing.T) {
 			bug := map[string]any{
 				"id": 123, "alias": []string{}, "summary": "sys-fs/fuse: security report",
 				"product": bugzilla.Product, "component": bugzilla.Component,
+				"status": "CONFIRMED", "resolution": "", "see_also": nil, "url": "", "dupe_of": nil,
 				"creation_time": now, "last_change_time": now,
 			}
 			comment := map[string]any{"id": 1, "count": 0, "creation_time": now, "text": "", "is_private": false}
 			fields := bug
-			if test.field != "alias" {
+			if test.field == "text" || test.field == "count" || test.field == "is_private" {
 				fields = comment
 			}
 			if test.field != "" {

@@ -13,7 +13,9 @@ complete, validated snapshot replaces the previous file. A snapshot is a capture
 public view, not an atomic upstream database export.
 REST responses and local snapshots reject missing or null aliases and comment
 text, count or privacy flags. Explicit empty arrays/text, zero counts and false
-privacy flags are valid. Saving creates missing parent directories, preserves
+privacy flags are valid. Reports require a nonempty status and explicit resolution,
+URL, `see_also` and duplicate-target fields; their empty or null values remain valid.
+Saving creates missing parent directories, preserves
 existing file permissions and rejects snapshots above the reader's 512 MiB limit
 before replacement. New snapshots are readable only by their owner.
 
@@ -31,6 +33,8 @@ produce separate findings; a report without one uses `GENTOO-BUG-<id>`.
 The prefix and additional-package scan use the same known Gentoo category
 families. Unsupported prefixes stay unresolved. URL paths and slash-separated
 vulnerability/CVE prose are not additional packages; brace-led package lists are.
+Repeated references to the same package are not ambiguous. Abbreviated package
+lists such as `dev-libs/openssl and libressl` stay unresolved.
 
 Every match is an `under_investigation` candidate, regardless of bug resolution
 or installed version. `vuln.Resolve` attaches candidates to evaluated findings
