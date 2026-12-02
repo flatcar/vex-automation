@@ -78,16 +78,8 @@ func summaryPackage(summary string) (string, bool) {
 		return "", false
 	}
 	name, ok := packageToken(fields[0])
-	if !ok {
+	if !ok || !singlePackagePrefix(fields[1:], name) {
 		return "", false
-	}
-	for i := 1; i < len(fields) && slices.Contains([]string{"and", "or", "&", ",", "/"}, fields[i]); i += 2 {
-		if i+1 >= len(fields) {
-			return "", false
-		}
-		if other, ok := packageToken(strings.TrimLeft(fields[i+1], "<>=~")); !ok || other != name {
-			return "", false
-		}
 	}
 	mentions := packageMention.FindAllString(summaryURL.ReplaceAllString(summary, ""), -1)
 	for _, mention := range mentions {
@@ -96,6 +88,26 @@ func summaryPackage(summary string) (string, bool) {
 		}
 	}
 	return name, len(mentions) > 0
+}
+
+func singlePackagePrefix(fields []string, name string) bool {
+	for i, field := range fields {
+		next := strings.TrimLeft(field, ",&/+")
+		wordConnector := slices.Contains([]string{"and", "or", "and/or"}, field)
+		if next == field && !wordConnector && !strings.ContainsAny(field, "{}") {
+			continue
+		}
+		if wordConnector || next == "" {
+			if i+1 >= len(fields) {
+				return false
+			}
+			next = fields[i+1]
+		}
+		if other, ok := packageToken(strings.TrimLeft(next, "<>=~")); !ok || other != name {
+			return false
+		}
+	}
+	return true
 }
 
 func packageToken(token string) (string, bool) {

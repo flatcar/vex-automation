@@ -254,6 +254,10 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/openssl and dev-libs/openssl: issue":               "dev-libs/openssl",
 		"sys-libs/zlib-1.2: issue affects sys-libs/zlib-1.3":         "sys-libs/zlib",
 		"sys-libs/zlib: issue affects sys-libs/zlib.":                "sys-libs/zlib",
+		"dev-libs/openssl < 3.5.9 and dev-libs/openssl: issue":       "dev-libs/openssl",
+		"dev-libs/openssl and dev-libs/openssl-{3.4.8,3.5.9}: issue": "dev-libs/openssl",
+		"dev-libs/openssl &dev-libs/openssl-{3.4.8,3.5.9}: issue":    "dev-libs/openssl",
+		"dev-libs/libsigc++: issue":                                  "dev-libs/libsigc++",
 		"sys-libs/zlib: https://example.org/advisory/sys-libs/other": "sys-libs/zlib",
 	} {
 		got, ok := summaryPackage(summary)
@@ -272,6 +276,11 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl and libressl: vulnerabilities",
 		"dev-libs/openssl or libressl: vulnerabilities",
 		"dev-libs/openssl & libressl: vulnerabilities",
+		"dev-libs/openssl < 3.5.9 and libressl: vulnerabilities",
+		"dev-libs/openssl and/or libressl: vulnerabilities",
+		"dev-libs/openssl + libressl: vulnerabilities",
+		"dev-libs/openssl &libressl: vulnerabilities",
+		"<dev-libs/openssl- {3.4.8,3.5.9}: vulnerabilities",
 		"<media-libs/gst-plugins-{bad,base}-1.26.11: issue",
 	} {
 		if name, ok := summaryPackage(summary); ok {

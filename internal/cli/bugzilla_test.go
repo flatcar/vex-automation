@@ -62,6 +62,9 @@ func TestBugzillaGenerateAndDiff(t *testing.T) {
 	if !strings.Contains(document.Tooling, "sha256:") || !strings.Contains(document.Tooling, "unresolved package identities: 1") {
 		t.Errorf("missing snapshot provenance/coverage: %s", document.Tooling)
 	}
+	if strings.Contains(document.Tooling, "GLSA only") {
+		t.Errorf("contradictory Bugzilla-enabled provenance: %s", document.Tooling)
+	}
 	output, err := execDiff(t, "--old-sbom", fixture.oldSBOM, "--new-sbom", fixture.newSBOM,
 		"--glsa-dir", fixture.glsaDir, "--osv=false", "--bugzilla-file", snapshotPath)
 	if err != nil {
@@ -70,6 +73,9 @@ func TestBugzillaGenerateAndDiff(t *testing.T) {
 	var result diff.Result
 	if err := json.Unmarshal([]byte(output), &result); err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(result.Tooling, "GLSA only") {
+		t.Errorf("contradictory Bugzilla-enabled diff provenance: %s", result.Tooling)
 	}
 	if result.Summary.Fixed != 1 || result.Summary.Review != 1 || !strings.Contains(diff.FormatChangelog(result), "CVE-2026-33150") || strings.Contains(diff.FormatChangelog(result), "CVE-2026-99999") {
 		t.Fatalf("candidate produced a false fix: %+v", result)

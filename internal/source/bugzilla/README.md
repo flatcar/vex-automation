@@ -35,6 +35,8 @@ families. Unsupported prefixes stay unresolved. URL paths and slash-separated
 vulnerability/CVE prose are not additional packages; brace-led package lists are.
 Repeated references to the same package are not ambiguous. Abbreviated package
 lists such as `dev-libs/openssl and libressl` stay unresolved.
+This includes connectors after version text and split/unsupported brace lists;
+only complete, whitespace-free version lists are accepted.
 
 Every match is an `under_investigation` candidate, regardless of bug resolution
 or installed version. `vuln.Resolve` attaches candidates to evaluated findings

@@ -89,7 +89,11 @@ func (o *sharedOptions) loadGLSAs() ([]glsa.GLSA, int, error) {
 func (o *sharedOptions) tooling(command string, skippedGLSAs int, bugzilla *bugzillaInput) string {
 	sources := "Gentoo GLSA, OSV.dev"
 	if !o.osvEnabled {
-		sources = "Gentoo GLSA only; OSV.dev disabled, golang/cargo packages not checked"
+		sources = "Gentoo GLSA"
+		if bugzilla == nil {
+			sources += " only"
+		}
+		sources += "; OSV.dev disabled, golang/cargo packages not checked"
 	}
 	if skippedGLSAs > 0 {
 		sources += fmt.Sprintf("; incomplete GLSA corpus, unparseable files skipped: %d", skippedGLSAs)
