@@ -50,6 +50,40 @@ type Comment struct {
 	Private bool      `json:"is_private"`
 }
 
+// UnmarshalJSON requires aliases at both REST and snapshot decoding boundaries.
+func (b *Bug) UnmarshalJSON(data []byte) error {
+	type fields Bug
+	var decoded fields
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if decoded.Alias == nil {
+		return fmt.Errorf("bugzilla: missing aliases for bug %d", decoded.ID)
+	}
+	*b = Bug(decoded)
+	return nil
+}
+
+// UnmarshalJSON distinguishes omitted evidence from explicit empty/zero values.
+func (c *Comment) UnmarshalJSON(data []byte) error {
+	type fields Comment
+	var decoded struct {
+		fields
+		Text    *string `json:"text"`
+		Count   *int    `json:"count"`
+		Private *bool   `json:"is_private"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if decoded.Text == nil || decoded.Count == nil || decoded.Private == nil {
+		return fmt.Errorf("bugzilla: missing text, count or privacy for comment %d", decoded.ID)
+	}
+	*c = Comment(decoded.fields)
+	c.Text, c.Count, c.Private = *decoded.Text, *decoded.Count, *decoded.Private
+	return nil
+}
+
 // Snapshot is the complete, replayable input shared by both sides of a diff.
 type Snapshot struct {
 	SchemaVersion int       `json:"schema_version"`
@@ -99,8 +133,8 @@ func validateBug(bug Bug) error {
 		bug.Created.IsZero() || bug.Modified.Before(bug.Created) {
 		return fmt.Errorf("bugzilla: invalid or incorrectly scoped bug %d", bug.ID)
 	}
-	if bug.Comments == nil {
-		return fmt.Errorf("bugzilla: missing comments for bug %d", bug.ID)
+	if bug.Alias == nil || bug.Comments == nil {
+		return fmt.Errorf("bugzilla: missing aliases or comments for bug %d", bug.ID)
 	}
 	seen := map[int]bool{}
 	for _, comment := range bug.Comments {
@@ -138,20 +172,40 @@ func Load(path string) (Snapshot, string, error) {
 
 // Save replaces the destination only after a complete snapshot has been written.
 func (s Snapshot) Save(path string) error {
+	return s.save(path, maxSnapshotBytes)
+}
+
+func (s Snapshot) save(path string, maxBytes int64) error {
 	if err := s.Validate(); err != nil {
 		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("creating Bugzilla snapshot directory: %w", err)
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".bugzilla-*.json")
 	if err != nil {
 		return fmt.Errorf("creating Bugzilla snapshot: %w", err)
 	}
 	defer func() { _ = os.Remove(f.Name()) }()
+	defer func() { _ = f.Close() }()
 	if err := json.NewEncoder(f).Encode(s); err != nil {
-		_ = f.Close()
 		return fmt.Errorf("encoding Bugzilla snapshot: %w", err)
 	}
+	info, err := f.Stat()
+	if err != nil {
+		return fmt.Errorf("checking Bugzilla snapshot size: %w", err)
+	}
+	if info.Size() > maxBytes {
+		return fmt.Errorf("bugzilla: snapshot exceeds %d bytes", maxBytes)
+	}
+	if old, err := os.Stat(path); err == nil {
+		if err := f.Chmod(old.Mode().Perm()); err != nil {
+			return fmt.Errorf("preserving Bugzilla snapshot permissions: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("checking Bugzilla snapshot permissions: %w", err)
+	}
 	if err := f.Sync(); err != nil {
-		_ = f.Close()
 		return fmt.Errorf("syncing Bugzilla snapshot: %w", err)
 	}
 	if err := f.Close(); err != nil {

@@ -10,6 +10,11 @@ comments are fetched in batches of 50 with four requests in flight. Failed
 requests, missing response fields and Bugzilla API faults fail the sync. Only a
 complete, validated snapshot replaces the previous file. A snapshot is a captured
 public view, not an atomic upstream database export.
+REST responses and local snapshots reject missing or null aliases and comment
+text, count or privacy flags. Explicit empty arrays/text, zero counts and false
+privacy flags are valid. Saving creates missing parent directories, preserves
+existing file permissions and rejects snapshots above the reader's 512 MiB limit
+before replacement. New snapshots are readable only by their owner.
 
 `generate` and `diff` opt in with `--bugzilla-file`. Loading is offline and both
 diff sides use the same snapshot. Output `tooling` records its source, fetch time,
@@ -22,6 +27,8 @@ with a complete Gentoo version or version list. Portage's existing parser
 recognises version syntax; it does not establish applicability. Package-name
 brace expansions and multiple-package reports stay unresolved. Direct CVE aliases
 produce separate findings; a report without one uses `GENTOO-BUG-<id>`.
+URL paths and slash-separated prose such as `read/write` are not additional
+package references.
 
 Every match is an `under_investigation` candidate, regardless of bug resolution
 or installed version. `vuln.Resolve` attaches candidates to evaluated findings

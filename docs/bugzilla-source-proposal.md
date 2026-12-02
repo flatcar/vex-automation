@@ -1,6 +1,6 @@
 # Gentoo Bugzilla source for flatcar-vex
 
-> **Implementation status: implemented locally, pending review/publication.**
+> **Implementation status: implemented on this PR branch, pending review/merge.**
 > `sync-bugzilla`, offline snapshot loading, conservative matching and candidate
 > resolution are implemented. The original proposal below is retained as design
 > rationale, not a current API reference. See

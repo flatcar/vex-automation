@@ -29,3 +29,30 @@ func TestBuildKeepsEvidenceFromLowerSeverityPackage(t *testing.T) {
 		t.Fatalf("candidate was promoted to affected: %+v", statement)
 	}
 }
+
+func TestBuildCitesEvaluatedEvidenceWithCandidates(t *testing.T) {
+	pkg := sbom.Package{Ecosystem: sbom.Ebuild, Name: "first", PURL: "pkg:ebuild/dev-libs/first@1"}
+	for _, lowerSeverity := range []bool{false, true} {
+		t.Run(map[bool]string{false: "fixed", true: "lower severity fixed"}[lowerSeverity], func(t *testing.T) {
+			findings := []vuln.Finding{
+				{CVE: "CVE-2026-1234", Source: vuln.SourceGLSA, RefID: "202611-01", Status: vuln.StatusFixed, Package: pkg},
+				{CVE: "CVE-2026-1234", Source: vuln.SourceBugzilla, RefID: "123", Status: vuln.StatusUnderInvestigation,
+					Package: pkg, Candidate: true, Note: "https://bugs.gentoo.org/123: unverified"},
+			}
+			if lowerSeverity {
+				findings = append(findings, vuln.Finding{CVE: "CVE-2026-1234", Source: vuln.SourceGLSA,
+					RefID: "202611-02", Status: vuln.StatusAffected, Package: sbom.Package{Name: "other", PURL: "pkg:ebuild/dev-libs/other@1"}})
+			}
+			document, err := Build(findings, Metadata{ProductID: "pkg:generic/flatcar@1"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			notes := document.Statements[0].StatusNotes
+			for _, evidence := range []string{"Gentoo GLSA 202611-01", pkg.PURL, "fixed", "https://bugs.gentoo.org/123"} {
+				if !strings.Contains(notes, evidence) {
+					t.Errorf("notes %q omit %q", notes, evidence)
+				}
+			}
+		})
+	}
+}

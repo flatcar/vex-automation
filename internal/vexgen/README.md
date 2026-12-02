@@ -30,3 +30,6 @@ content (go-vex's canonical ID).
 Package-only candidates are resolved before choosing the release-wide status.
 Their references remain in `status_notes`, including when an evaluated advisory
 establishes a fix or another package determines the statement's status.
+When supporting evidence is present, notes cite the source and advisory ID of
+each finding with its package and evaluated status, including lower-severity
+findings. Statements without supporting evidence retain their existing notes.

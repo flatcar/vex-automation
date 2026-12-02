@@ -65,7 +65,7 @@ func Build(findings []vuln.Finding, meta Metadata) (*vex.VEX, error) {
 		}
 		statement := newStatement(id, worst, meta.ProductID)
 		if hasSupportingEvidence(findingsByID[id]) {
-			statement.StatusNotes = statusNotes(findingsByID[id])
+			statement.StatusNotes = evidenceNotes(findingsByID[id])
 		}
 		statement.Timestamp = &timestamp
 		doc.Statements = append(doc.Statements, statement)
@@ -138,6 +138,26 @@ func hasSupportingEvidence(findings []vuln.Finding) bool {
 		}
 	}
 	return false
+}
+
+func evidenceNotes(findings []vuln.Finding) string {
+	var notes []string
+	for _, finding := range findings {
+		for _, reference := range vuln.ReferencesOf(finding) {
+			citation := strings.TrimSpace(reference.Source + " " + reference.RefID)
+			for _, source := range sourceLabels {
+				if reference.Source == source.source {
+					citation = strings.TrimSpace(source.label + " " + reference.RefID)
+					break
+				}
+			}
+			if reference.Note != "" {
+				citation += ": " + reference.Note
+			}
+			notes = append(notes, fmt.Sprintf("%s (%s): %s", finding.Package.PURL, finding.Status, citation))
+		}
+	}
+	return strings.Join(sortedUnique(notes), "; ")
 }
 
 // subcomponents lists the affected packages by purl.

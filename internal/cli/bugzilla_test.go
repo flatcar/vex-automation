@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func writeBugzillaSnapshot(t *testing.T, path string) {
 			Summary: "sys-fs/fuse: security report", Alias: []string{"CVE-2026-33150", "CVE-2026-99999"},
 			Created: now, Modified: now, Comments: []bugzilla.Comment{}},
 			{ID: 124, Product: bugzilla.Product, Component: bugzilla.Component,
-				Summary: "ambiguous package", Created: now, Modified: now, Comments: []bugzilla.Comment{}},
+				Summary: "ambiguous package", Alias: []string{}, Created: now, Modified: now, Comments: []bugzilla.Comment{}},
 		}}
 	if err := snapshot.Save(path); err != nil {
 		t.Fatal(err)
@@ -114,5 +115,81 @@ func TestSyncBugzillaCommand(t *testing.T) {
 	}
 	if _, _, err := bugzilla.Load(path); err != nil || !strings.Contains(out.String(), "0 reports") {
 		t.Fatalf("sync failed: %v / %s", err, out.String())
+	}
+}
+
+func TestSyncBugzillaRejectsIncompleteEvidence(t *testing.T) {
+	for _, test := range []struct {
+		name, field string
+		omit        bool
+	}{
+		{"missing aliases", "alias", true},
+		{"null aliases", "alias", false},
+		{"missing text", "text", true},
+		{"null text", "text", false},
+		{"missing count", "count", true},
+		{"null count", "count", false},
+		{"missing privacy", "is_private", true},
+		{"null privacy", "is_private", false},
+		{"explicit empty values", "", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			now := time.Now().UTC()
+			bug := map[string]any{
+				"id": 123, "alias": []string{}, "summary": "sys-fs/fuse: security report",
+				"product": bugzilla.Product, "component": bugzilla.Component,
+				"creation_time": now, "last_change_time": now,
+			}
+			comment := map[string]any{"id": 1, "count": 0, "creation_time": now, "text": "", "is_private": false}
+			fields := bug
+			if test.field != "alias" {
+				fields = comment
+			}
+			if test.field != "" {
+				if test.omit {
+					delete(fields, test.field)
+				} else {
+					fields[test.field] = nil
+				}
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, "/comment") {
+					_ = json.NewEncoder(w).Encode(map[string]any{"bugs": map[string]any{
+						"123": map[string]any{"comments": []any{comment}},
+					}})
+					return
+				}
+				bugs := []any{}
+				if r.URL.Query().Get("offset") == "0" {
+					bugs = append(bugs, bug)
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"bugs": bugs})
+			}))
+			defer server.Close()
+			path := filepath.Join(t.TempDir(), "bugzilla.json")
+			writeBugzillaSnapshot(t, path)
+			original, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := NewRootCmd()
+			cmd.SetOut(&bytes.Buffer{})
+			cmd.SetErr(&bytes.Buffer{})
+			cmd.SetArgs([]string{"sync-bugzilla", "--base-url", server.URL, "--output", path})
+			err = cmd.Execute()
+			if test.field == "" {
+				if err != nil {
+					t.Fatalf("explicit empty fields rejected: %v", err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("incomplete evidence accepted")
+			}
+			current, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(current, original) {
+				t.Fatalf("failed sync replaced existing snapshot: %v", err)
+			}
+		})
 	}
 }

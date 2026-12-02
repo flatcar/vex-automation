@@ -14,7 +14,8 @@ import (
 
 var (
 	packageName    = regexp.MustCompile(`^[a-z0-9][a-z0-9+_.-]*/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
-	packageMention = regexp.MustCompile(`[a-z0-9][a-z0-9+_.-]*/[a-zA-Z0-9][a-zA-Z0-9+_-]*`)
+	packageMention = regexp.MustCompile(`(?:[a-z0-9]+-[a-z0-9+_.-]+|virtual)/[a-zA-Z0-9][a-zA-Z0-9+_-]*`)
+	summaryURL     = regexp.MustCompile(`https?://\S+`)
 	cveAlias       = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 )
 
@@ -68,7 +69,8 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 }
 
 func summaryPackage(summary string) (string, bool) {
-	if len(packageMention.FindAllString(summary, -1)) != 1 {
+	// Gentoo categories contain a hyphen, except virtual. Ignore URL paths.
+	if len(packageMention.FindAllString(summaryURL.ReplaceAllString(summary, ""), -1)) != 1 {
 		return "", false
 	}
 	fields := strings.Fields(strings.TrimLeft(strings.TrimSpace(summary), "<>=~"))

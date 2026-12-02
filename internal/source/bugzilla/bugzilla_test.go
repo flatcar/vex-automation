@@ -3,10 +3,12 @@ package bugzilla
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,7 +20,7 @@ import (
 )
 
 func testBug(id int, summary string, aliases ...string) Bug {
-	return Bug{ID: id, Summary: summary, Alias: aliases, Product: Product, Component: Component, Comments: []Comment{},
+	return Bug{ID: id, Summary: summary, Alias: append([]string{}, aliases...), Product: Product, Component: Component, Comments: []Comment{},
 		Created: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Modified: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)}
 }
 
@@ -127,11 +129,12 @@ func TestFetchRetriesAndHonoursCancellation(t *testing.T) {
 func TestSnapshotRoundTripAndValidation(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "snapshot.json")
 	snapshot := testSnapshot(testBug(123, "sys-fs/fuse: issue"))
+	snapshot.Bugs[0].Comments = []Comment{{ID: 1, Created: snapshot.Bugs[0].Created}}
 	if err := snapshot.Save(path); err != nil {
 		t.Fatal(err)
 	}
 	loaded, digest, err := Load(path)
-	if err != nil || len(digest) != 64 || len(loaded.Bugs) != 1 {
+	if err != nil || len(digest) != 64 || len(loaded.Bugs) != 1 || len(loaded.Bugs[0].Comments) != 1 {
 		t.Fatalf("load: %+v %q %v", loaded, digest, err)
 	}
 	original, err := os.ReadFile(path)
@@ -188,13 +191,117 @@ func TestMatchAssociatesPackagesWithoutGuessingVersionRanges(t *testing.T) {
 
 func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 	for summary, want := range map[string]string{
-		"media-fonts/font-bh-100dpi: vulnerability": "media-fonts/font-bh-100dpi",
-		"<media-fonts/font-bh-100dpi-1.0-r2: issue": "media-fonts/font-bh-100dpi",
-		"<dev-libs/openssl-{3.5.10,4.1.1}: issue":   "dev-libs/openssl",
+		"media-fonts/font-bh-100dpi: vulnerability":                  "media-fonts/font-bh-100dpi",
+		"<media-fonts/font-bh-100dpi-1.0-r2: issue":                  "media-fonts/font-bh-100dpi",
+		"<dev-libs/openssl-{3.5.10,4.1.1}: issue":                    "dev-libs/openssl",
+		"sys-libs/zlib: out-of-bounds read/write":                    "sys-libs/zlib",
+		"sys-libs/zlib: https://example.org/advisory/sys-libs/other": "sys-libs/zlib",
 	} {
 		got, ok := summaryPackage(summary)
 		if !ok || got != want {
 			t.Errorf("%q: got %q/%v, want %q", summary, got, ok, want)
 		}
+	}
+}
+
+func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
+	for _, summary := range []string{
+		"sys-libs/zlib and dev-libs/other: issue",
+		"sys-libs/zlib: also affects virtual/libc",
+		"<media-libs/gst-plugins-{bad,base}-1.26.11: issue",
+	} {
+		if name, ok := summaryPackage(summary); ok {
+			t.Errorf("accepted ambiguous summary %q as %q", summary, name)
+		}
+	}
+}
+
+func TestLoadRejectsMissingEvidenceFields(t *testing.T) {
+	bug := testBug(123, "sys-libs/zlib: issue")
+	bug.Comments = []Comment{{ID: 1, Created: bug.Created}}
+	data, err := json.Marshal(testSnapshot(bug))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"alias", "text", "count", "is_private"} {
+		for _, omit := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/omit=%v", field, omit), func(t *testing.T) {
+				var raw map[string]any
+				if err := json.Unmarshal(data, &raw); err != nil {
+					t.Fatal(err)
+				}
+				fields := raw["bugs"].([]any)[0].(map[string]any)
+				if field != "alias" {
+					fields = fields["comments"].([]any)[0].(map[string]any)
+				}
+				fields[field] = nil
+				if omit {
+					delete(fields, field)
+				}
+				invalid, err := json.Marshal(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(t.TempDir(), "snapshot.json")
+				if err := os.WriteFile(path, invalid, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				if _, _, err := Load(path); err == nil {
+					t.Fatal("accepted incomplete evidence")
+				}
+			})
+		}
+	}
+}
+
+func TestSnapshotCreatesParentAndPreservesPermissions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "new", "snapshot.json")
+	snapshot := testSnapshot(testBug(123, "sys-libs/zlib: issue"))
+	if err := snapshot.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := snapshot.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o640 {
+		t.Fatalf("replacement permissions = %o", info.Mode().Perm())
+	}
+}
+
+func TestSnapshotSizeLimitPreservesPreviousFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "snapshot.json")
+	snapshot := testSnapshot(testBug(123, "sys-libs/zlib: issue"))
+	encoded, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := int64(len(encoded) + 1) // Encoder adds a newline.
+	if err := snapshot.save(path, size); err != nil {
+		t.Fatalf("rejected snapshot at size limit: %v", err)
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := snapshot.save(path, size-1); err == nil {
+		t.Fatal("published oversized snapshot")
+	}
+	current, err := os.ReadFile(path)
+	if err != nil || string(current) != string(original) {
+		t.Fatal("oversized save changed the existing snapshot")
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("temporary snapshot left behind: %v / %v", entries, err)
 	}
 }
