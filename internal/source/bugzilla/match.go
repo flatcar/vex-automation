@@ -92,8 +92,15 @@ func summaryPackage(summary string) (string, bool) {
 
 func singlePackagePrefix(fields []string, name string) bool {
 	for i, field := range fields {
+		field = strings.Trim(field, "()")
 		next := strings.TrimLeft(field, ",&/+")
-		wordConnector := slices.Contains([]string{"and", "or", "and/or"}, field)
+		wordConnector := slices.Contains([]string{"and", "or", "and/or"}, strings.ToLower(field))
+		if separator := strings.IndexAny(field, ",/"); separator >= 0 {
+			version := strings.TrimLeft(field[:separator], "<>=~")
+			if _, err := portage.Compare(version, version); err == nil {
+				next = field[separator+1:]
+			}
+		}
 		if next == field && !wordConnector && !strings.ContainsAny(field, "{}") {
 			continue
 		}
@@ -103,7 +110,7 @@ func singlePackagePrefix(fields []string, name string) bool {
 			}
 			next = fields[i+1]
 		}
-		if other, ok := packageToken(strings.TrimLeft(next, "<>=~")); !ok || other != name {
+		if other, ok := packageToken(strings.TrimLeft(strings.Trim(next, "()"), "<>=~")); !ok || other != name {
 			return false
 		}
 	}

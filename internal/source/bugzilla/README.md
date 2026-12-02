@@ -36,6 +36,8 @@ vulnerability/CVE prose are not additional packages; brace-led package lists are
 Repeated references to the same package are not ambiguous. Abbreviated package
 lists such as `dev-libs/openssl and libressl` stay unresolved.
 This includes connectors after version text and split/unsupported brace lists.
+Connectors are case-insensitive, may be parenthesized and may follow a version's
+comma or slash without intervening whitespace.
 A version separated from a trailing package hyphen stays unresolved, not a
 different package; only complete, whitespace-free version suffixes are accepted.
 
