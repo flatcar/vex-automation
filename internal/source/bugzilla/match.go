@@ -1,0 +1,98 @@
+package bugzilla
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/flatcar/vex-automation/internal/portage"
+	"github.com/flatcar/vex-automation/internal/sbom"
+	"github.com/flatcar/vex-automation/internal/vuln"
+)
+
+var (
+	packageName    = regexp.MustCompile(`^[a-z0-9][a-z0-9+_.-]*/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
+	packageMention = regexp.MustCompile(`[a-z0-9][a-z0-9+_.-]*/[a-zA-Z0-9][a-zA-Z0-9+_-]*`)
+	cveAlias       = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
+)
+
+// Unresolved identifies a report whose package association cannot be trusted.
+type Unresolved struct {
+	BugID  int    `json:"bug_id"`
+	Reason string `json:"reason"`
+}
+
+// Match only establishes package identity. Versions and Gentoo bug resolutions
+// never turn a package reference into a vulnerability or remediation verdict.
+func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) {
+	installed := map[string][]sbom.Package{}
+	for _, pkg := range packages {
+		if pkg.Ecosystem == sbom.Ebuild {
+			installed[pkg.FullName()] = append(installed[pkg.FullName()], pkg)
+		}
+	}
+	var findings []vuln.Finding
+	var unresolved []Unresolved
+	for _, bug := range s.Bugs {
+		name, ok := summaryPackage(bug.Summary)
+		if !ok {
+			unresolved = append(unresolved, Unresolved{BugID: bug.ID, Reason: "summary does not identify exactly one package"})
+			continue
+		}
+		var ids []string
+		for _, alias := range bug.Alias {
+			if cveAlias.MatchString(alias) {
+				ids = append(ids, alias)
+			}
+		}
+		slices.Sort(ids)
+		ids = slices.Compact(ids)
+		if len(ids) == 0 {
+			ids = []string{"GENTOO-BUG-" + strconv.Itoa(bug.ID)}
+		}
+		for _, pkg := range installed[name] {
+			for _, id := range ids {
+				findings = append(findings, vuln.Finding{
+					CVE: id, Source: vuln.SourceBugzilla, RefID: strconv.Itoa(bug.ID), Package: pkg,
+					Status: vuln.StatusUnderInvestigation, Candidate: true,
+					Note: fmt.Sprintf("%s/%d: Gentoo security report for %s; version applicability is unverified", s.BaseURL, bug.ID, pkg.FullName()),
+				})
+			}
+		}
+	}
+	vuln.Sort(findings)
+	slices.SortFunc(unresolved, func(a, b Unresolved) int { return a.BugID - b.BugID })
+	return findings, unresolved
+}
+
+func summaryPackage(summary string) (string, bool) {
+	if len(packageMention.FindAllString(summary, -1)) != 1 {
+		return "", false
+	}
+	fields := strings.Fields(strings.TrimLeft(strings.TrimSpace(summary), "<>=~"))
+	if len(fields) == 0 {
+		return "", false
+	}
+	token, _, _ := strings.Cut(fields[0], ":")
+	if name, versions, found := strings.Cut(token, "-{"); found {
+		if !strings.HasSuffix(versions, "}") {
+			return "", false
+		}
+		for _, version := range strings.Split(strings.TrimSuffix(versions, "}"), ",") {
+			if _, err := portage.Compare(version, version); err != nil {
+				return "", false
+			}
+		}
+		return name, packageName.MatchString(name)
+	}
+	for i := range token {
+		if token[i] == '-' {
+			if _, err := portage.Compare(token[i+1:], token[i+1:]); err == nil {
+				return token[:i], packageName.MatchString(token[:i])
+			}
+		}
+	}
+	return token, packageName.MatchString(token)
+}

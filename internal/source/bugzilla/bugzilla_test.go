@@ -1,0 +1,200 @@
+package bugzilla
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/flatcar/vex-automation/internal/sbom"
+	"github.com/flatcar/vex-automation/internal/vuln"
+	"github.com/hashicorp/go-retryablehttp"
+)
+
+func testBug(id int, summary string, aliases ...string) Bug {
+	return Bug{ID: id, Summary: summary, Alias: aliases, Product: Product, Component: Component, Comments: []Comment{},
+		Created: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Modified: time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)}
+}
+
+func testSnapshot(bugs ...Bug) Snapshot {
+	now := time.Now().UTC()
+	return Snapshot{SchemaVersion: 1, BaseURL: DefaultBaseURL, Product: Product, Component: Component,
+		Started: now, Completed: now, Complete: true, Bugs: bugs}
+}
+
+func TestFetchFollowsCappedPagesAndIncludesClosedBugs(t *testing.T) {
+	var calls atomic.Int32
+	bug := testBug(123, "<dev-libs/openssl-{3.5.10,4.1.1}: vulnerabilities", "CVE-2026-1234")
+	bug.Status, bug.Resolution = "RESOLVED", "FIXED"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if strings.Contains(r.URL.Path, "/comment") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"bugs": map[string]any{
+				"123": map[string]any{"comments": []Comment{{ID: 1, Count: 0, Created: bug.Created, Text: "upstream context"}}},
+			}})
+			return
+		}
+		q := r.URL.Query()
+		if q.Get("product") != Product || q.Get("component") != Component || q.Has("bug_status") || q.Has("status") {
+			t.Errorf("incorrect scope: %v", q)
+		}
+		bugs := []Bug{}
+		if q.Get("offset") == "0" {
+			bugs = append(bugs, bug)
+		} else if q.Get("offset") != "1" {
+			t.Errorf("offset = %s, want 1 after capped page", q.Get("offset"))
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"bugs": bugs})
+	}))
+	defer server.Close()
+	snapshot, err := (&Client{BaseURL: server.URL}).Fetch(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 3 || len(snapshot.Bugs) != 1 || snapshot.Bugs[0].Resolution != "FIXED" || snapshot.Bugs[0].Comments[0].Text != "upstream context" {
+		t.Fatalf("unexpected snapshot: %+v (calls %d)", snapshot, calls.Load())
+	}
+}
+
+func TestFetchRejectsIncompleteResponses(t *testing.T) {
+	for _, response := range []string{
+		`{}`, `{"bugs":null}`, `{"error":true,"message":"denied"}`,
+		`{"bugs":[],"faults":[{"id":123}]}`, `{"bugs":[]} trailing`,
+	} {
+		t.Run(response, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(response))
+			}))
+			defer server.Close()
+			if _, err := (&Client{BaseURL: server.URL}).Fetch(t.Context()); err == nil {
+				t.Fatal("expected malformed/incomplete response to fail")
+			}
+		})
+	}
+}
+
+func TestFetchMissingCommentsAndRepeatedPagesFail(t *testing.T) {
+	for _, missingComments := range []bool{false, true} {
+		t.Run(map[bool]string{false: "repeated page", true: "missing comments"}[missingComments], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, "/comment") {
+					_, _ = w.Write([]byte(`{"bugs":{}}`))
+					return
+				}
+				bugs := []Bug{}
+				if !missingComments || r.URL.Query().Get("offset") == "0" {
+					bugs = append(bugs, testBug(123, "sys-fs/fuse: issue"))
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"bugs": bugs})
+			}))
+			defer server.Close()
+			if _, err := (&Client{BaseURL: server.URL}).Fetch(t.Context()); err == nil {
+				t.Fatal("expected incomplete collection to fail")
+			}
+		})
+	}
+}
+
+func TestFetchRetriesAndHonoursCancellation(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if requests.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(`{"bugs":[]}`))
+	}))
+	defer server.Close()
+	retry := retryablehttp.NewClient()
+	retry.Logger, retry.RetryWaitMin, retry.RetryWaitMax = nil, time.Millisecond, time.Millisecond
+	client := &Client{BaseURL: server.URL, httpClient: retry.StandardClient()}
+	if _, err := client.Fetch(t.Context()); err != nil || requests.Load() != 2 {
+		t.Fatalf("retry: requests=%d error=%v", requests.Load(), err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := client.Fetch(ctx); err == nil {
+		t.Fatal("canceled fetch succeeded")
+	}
+}
+
+func TestSnapshotRoundTripAndValidation(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "snapshot.json")
+	snapshot := testSnapshot(testBug(123, "sys-fs/fuse: issue"))
+	if err := snapshot.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	loaded, digest, err := Load(path)
+	if err != nil || len(digest) != 64 || len(loaded.Bugs) != 1 {
+		t.Fatalf("load: %+v %q %v", loaded, digest, err)
+	}
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Complete = false
+	if err := snapshot.Save(path); err == nil {
+		t.Fatal("saved incomplete snapshot")
+	}
+	current, err := os.ReadFile(path)
+	if err != nil || string(current) != string(original) {
+		t.Fatal("failed save changed the existing snapshot")
+	}
+	for _, mutate := range []func(*Snapshot){
+		func(s *Snapshot) { s.SchemaVersion++ },
+		func(s *Snapshot) { s.Bugs = append(s.Bugs, s.Bugs[0]) },
+		func(s *Snapshot) { s.Bugs[0].Product = "Other" },
+		func(s *Snapshot) { s.Completed = s.Started.Add(-time.Hour) },
+	} {
+		s := testSnapshot(testBug(123, "sys-fs/fuse: issue"))
+		mutate(&s)
+		if err := s.Validate(); err == nil {
+			t.Fatalf("accepted invalid snapshot: %+v", s)
+		}
+	}
+}
+
+func TestMatchAssociatesPackagesWithoutGuessingVersionRanges(t *testing.T) {
+	pkg := sbom.Package{Ecosystem: sbom.Ebuild, Category: "dev-libs", Name: "openssl", Version: "99", PURL: "pkg:ebuild/dev-libs/openssl@99"}
+	snapshot := testSnapshot(
+		testBug(123, "<dev-libs/openssl-{3.5.10,4.1.1}: vulnerabilities", "CVE-2026-1234", "CVE-2026-5678"),
+		testBug(124, "dev-libs/openssl: security report"),
+		testBug(125, "dev-libs/openssl and dev-libs/other: issue", "CVE-2026-9999"),
+		testBug(126, "unrecognised report"),
+		testBug(127, "dev-libs/openssl-other: issue"),
+		testBug(128, "<media-libs/gst-plugins-{bad,base}-1.26.11: issue"),
+		testBug(129, "<mail-client/thunderbird-{bin,}-140: issue"),
+	)
+	findings, unresolved := snapshot.Match([]sbom.Package{pkg})
+	if len(findings) != 3 || len(unresolved) != 4 {
+		t.Fatalf("findings=%+v unresolved=%+v", findings, unresolved)
+	}
+
+	for _, finding := range findings {
+		if finding.Status != vuln.StatusUnderInvestigation || !finding.Candidate || finding.Package != pkg || !strings.Contains(finding.Note, "https://bugs.gentoo.org/") {
+			t.Errorf("unexpected finding: %+v", finding)
+		}
+	}
+	if findings[2].CVE != "GENTOO-BUG-124" {
+		t.Fatalf("missing namespaced fallback: %+v", findings)
+	}
+}
+
+func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
+	for summary, want := range map[string]string{
+		"media-fonts/font-bh-100dpi: vulnerability": "media-fonts/font-bh-100dpi",
+		"<media-fonts/font-bh-100dpi-1.0-r2: issue": "media-fonts/font-bh-100dpi",
+		"<dev-libs/openssl-{3.5.10,4.1.1}: issue":   "dev-libs/openssl",
+	} {
+		got, ok := summaryPackage(summary)
+		if !ok || got != want {
+			t.Errorf("%q: got %q/%v, want %q", summary, got, ok, want)
+		}
+	}
+}

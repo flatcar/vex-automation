@@ -31,6 +31,7 @@ type Metadata struct {
 var sourceLabels = []struct{ source, label string }{
 	{vuln.SourceGLSA, "Gentoo GLSA"},
 	{vuln.SourceOSV, "OSV.dev advisory"},
+	{vuln.SourceBugzilla, "Gentoo Bugzilla"},
 }
 
 // Build makes a document with one statement per vulnerability. A release
@@ -54,7 +55,7 @@ func Build(findings []vuln.Finding, meta Metadata) (*vex.VEX, error) {
 	doc.Timestamp = &timestamp
 
 	findingsByID := map[string][]vuln.Finding{}
-	for _, finding := range findings {
+	for _, finding := range vuln.Resolve(findings) {
 		findingsByID[finding.CVE] = append(findingsByID[finding.CVE], finding)
 	}
 	for _, id := range slices.Sorted(maps.Keys(findingsByID)) {
@@ -63,6 +64,9 @@ func Build(findings []vuln.Finding, meta Metadata) (*vex.VEX, error) {
 			return nil, fmt.Errorf("vexgen: %s has findings with unknown status", id)
 		}
 		statement := newStatement(id, worst, meta.ProductID)
+		if hasSupportingEvidence(findingsByID[id]) {
+			statement.StatusNotes = statusNotes(findingsByID[id])
+		}
 		statement.Timestamp = &timestamp
 		doc.Statements = append(doc.Statements, statement)
 	}
@@ -117,11 +121,23 @@ func newStatement(id string, findings []vuln.Finding, productID string) vex.Stat
 func statusNotes(findings []vuln.Finding) string {
 	var notes []string
 	for _, finding := range findings {
-		if finding.Note != "" {
-			notes = append(notes, finding.Note)
+		for _, reference := range vuln.ReferencesOf(finding) {
+			if reference.Note != "" {
+				notes = append(notes, reference.Note)
+			}
 		}
 	}
+
 	return strings.Join(sortedUnique(notes), "; ")
+}
+
+func hasSupportingEvidence(findings []vuln.Finding) bool {
+	for _, finding := range findings {
+		if finding.Candidate || len(finding.References) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // subcomponents lists the affected packages by purl.

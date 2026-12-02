@@ -12,8 +12,9 @@ import (
 
 // Sources a Finding can come from.
 const (
-	SourceGLSA = "glsa"
-	SourceOSV  = "osv"
+	SourceGLSA     = "glsa"
+	SourceOSV      = "osv"
+	SourceBugzilla = "bugzilla"
 )
 
 // Status is a VEX status, named as in OpenVEX.
@@ -53,18 +54,29 @@ func Severity(s Status) int {
 // let the most severe status win (see StatusPrecedence).
 type Finding struct {
 	// CVE is the vulnerability ID, and the key findings are grouped by
-	// later. Without a CVE it is the source's own ID: an OSV.dev ID, or
-	// "GLSA-<id>".
+	// later. Without a CVE it is the source's own ID, such as "GLSA-<id>"
+	// or "GENTOO-BUG-<id>".
 	CVE string
-	// Source is SourceGLSA or SourceOSV.
+	// Source identifies the vulnerability data source.
 	Source string
 	// RefID is the advisory that produced the finding: a GLSA ID such as
-	// "202604-03", or an OSV.dev ID.
+	// "202604-03", an OSV.dev ID, or a Bugzilla bug ID.
 	RefID   string
 	Package sbom.Package
 	Status  Status
 	// Note explains the status, e.g. why it is under investigation.
 	Note string
+	// Candidate identifies a package reference without evaluated version ranges.
+	Candidate bool
+	// References retain supporting package reports without changing the verdict.
+	References []Reference
+}
+
+// Reference is additional source evidence, not an independent status assertion.
+type Reference struct {
+	Source string
+	RefID  string
+	Note   string
 }
 
 // Sort orders findings so that the same input always gives the same

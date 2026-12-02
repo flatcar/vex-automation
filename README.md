@@ -221,6 +221,25 @@ The `stdlib` version also loses any GOEXPERIMENT suffix Syft keeps from `runtime
 (`go1.26.10-X:nodwarf5` is queried as `1.26.10`), since OSV.dev would read it as a
 pre-release and report vulnerabilities that 1.26.10 already fixed.
 
+#### Optional Gentoo Bugzilla reports
+
+`sync-bugzilla` saves a complete local snapshot of public Gentoo security bugs
+and comments to `bugzilla-data.json` (override with `--output`). It includes
+resolved bugs, since older releases may still need assessment. Network or API
+failures leave the previous snapshot untouched.
+
+Pass `--bugzilla-file bugzilla-data.json` to `generate` or `diff` to include these
+reports. Matching is offline and uses exact ebuild package identities. Reports
+without evaluated version ranges are `under_investigation`, not speculative
+`affected` or `fixed` claims. Existing GLSA verdicts for the same exact package
+retain precedence over package-only references; Bugzilla evidence is still cited.
+Both sides of a diff use the same snapshot, and Bugzilla-only candidates do not
+become security-fix changelog entries.
+
+The output records the snapshot hash, source, fetch time and unresolved-report count.
+Bugzilla is opt-in and independent of `--osv`; `--osv=false` does not disable a
+selected snapshot. See [`internal/source/bugzilla`](internal/source/bugzilla).
+
 #### 5. Diffing two releases
 
 `diff` matches two SBOMs (usually the previous and the new release of one channel) against

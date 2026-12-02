@@ -1,0 +1,40 @@
+# bugzilla
+
+Public Gentoo security reports often precede a GLSA or never receive one.
+This source associates those reports with exact ebuild packages in a release
+SBOM. It does not interpret prose as affected/fixed ranges.
+
+`sync-bugzilla` saves all public `Gentoo Security` / `Vulnerabilities` bugs,
+including resolved reports, with their public comments. Search is paginated;
+comments are fetched in batches of 50 with four requests in flight. Failed
+requests, missing response fields and Bugzilla API faults fail the sync. Only a
+complete, validated snapshot replaces the previous file. A snapshot is a captured
+public view, not an atomic upstream database export.
+
+`generate` and `diff` opt in with `--bugzilla-file`. Loading is offline and both
+diff sides use the same snapshot. Output `tooling` records its source, fetch time,
+SHA-256 and count of reports whose package names could not be resolved. The full
+reports remain in the snapshot rather than filling output metadata with IDs.
+Without the flag, Bugzilla is disabled, explicitly recorded in `tooling`.
+
+Matching accepts one unambiguous `category/package` summary prefix, optionally
+with a complete Gentoo version or version list. Portage's existing parser
+recognises version syntax; it does not establish applicability. Package-name
+brace expansions and multiple-package reports stay unresolved. Direct CVE aliases
+produce separate findings; a report without one uses `GENTOO-BUG-<id>`.
+
+Every match is an `under_investigation` candidate, regardless of bug resolution
+or installed version. `vuln.Resolve` attaches candidates to evaluated findings
+only for the same vulnerability and exact installed package, retaining references
+without weakening a GLSA-established fix. Uncovered candidates remain uncertain,
+so they cannot generate a security-fix changelog entry.
+
+The existing `hashicorp/go-retryablehttp` dependency handles retries and
+cancellation; `errgroup` limits comment-fetch concurrency, and the standard
+library handles JSON, URLs and files. A dedicated Bugzilla REST client was
+evaluated, but its `GetBug`/`GetComments` APIs have no context parameter and would
+not remove our pagination, completeness or snapshot logic.
+
+Snapshots contain public upstream text. Nothing executes it, calls an LLM,
+follows arbitrary advisory links or writes to Bugzilla/GitHub. There is no
+incremental sync, automatic version inference or maintainer-decision import.

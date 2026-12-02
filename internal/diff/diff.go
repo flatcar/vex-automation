@@ -179,7 +179,7 @@ type comparedSide struct {
 }
 
 func prepare(s Side) comparedSide {
-	return comparedSide{packages: packagesOf(s.Doc), findings: groupFindings(s.Findings)}
+	return comparedSide{packages: packagesOf(s.Doc), findings: groupFindings(vuln.Resolve(s.Findings))}
 }
 
 // Compute compares in.Old with in.New. The result doesn't depend on the
@@ -237,9 +237,11 @@ func compareKey(k key, oldSide, newSide comparedSide) (Entry, bool) {
 
 	var sources, advisories, notes []string
 	for _, finding := range append(slices.Clone(oldSide.findings[k]), newSide.findings[k]...) {
-		sources = append(sources, finding.Source)
-		advisories = append(advisories, finding.RefID)
-		notes = append(notes, finding.Note)
+		for _, reference := range vuln.ReferencesOf(finding) {
+			sources = append(sources, reference.Source)
+			advisories = append(advisories, reference.RefID)
+			notes = append(notes, reference.Note)
+		}
 	}
 	return Entry{
 		ID:         k.id,

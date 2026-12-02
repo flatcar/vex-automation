@@ -26,3 +26,7 @@ Gentoo GLSA 202604-03; OSV.dev advisory GO-2026-1". The document's `tooling` fie
 records which sources were used, so a reader can tell a GLSA-only document from a full
 one. Statements are sorted by vulnerability ID and the document ID is derived from the
 content (go-vex's canonical ID).
+
+Package-only candidates are resolved before choosing the release-wide status.
+Their references remain in `status_notes`, including when an evaluated advisory
+establishes a fix or another package determines the statement's status.

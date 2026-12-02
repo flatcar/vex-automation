@@ -32,6 +32,7 @@ type sharedOptions struct {
 	osvBaseURL      string
 	osvTimeout      time.Duration
 	allowGLSAErrors bool
+	bugzillaFile    string
 }
 
 func (o *sharedOptions) addFlags(cmd *cobra.Command) {
@@ -43,6 +44,7 @@ func (o *sharedOptions) addFlags(cmd *cobra.Command) {
 	flags.StringVar(&o.osvBaseURL, "osv-base-url", osv.DefaultBaseURL, "OSV.dev API base URL (override for testing or a private mirror)")
 	flags.DurationVar(&o.osvTimeout, "osv-timeout", defaultOSVTimeout, "maximum time to allow OSV.dev matching to run")
 	flags.BoolVar(&o.allowGLSAErrors, "allow-glsa-errors", false, "continue with the remaining advisories when some GLSA files fail to parse, instead of failing")
+	flags.StringVar(&o.bugzillaFile, "bugzilla-file", "", "optional local Gentoo Bugzilla snapshot from sync-bugzilla (package references, not version verdicts)")
 	_ = cmd.MarkFlagRequired("glsa-dir")
 }
 
@@ -84,13 +86,18 @@ func (o *sharedOptions) loadGLSAs() ([]glsa.GLSA, int, error) {
 // OSV.dev matching or skipped GLSAs are visible in the output itself.
 // Without it, a document made from partial data would look the same as
 // a complete one.
-func (o *sharedOptions) tooling(command string, skippedGLSAs int) string {
+func (o *sharedOptions) tooling(command string, skippedGLSAs int, bugzilla *bugzillaInput) string {
 	sources := "Gentoo GLSA, OSV.dev"
 	if !o.osvEnabled {
 		sources = "Gentoo GLSA only; OSV.dev disabled, golang/cargo packages not checked"
 	}
 	if skippedGLSAs > 0 {
 		sources += fmt.Sprintf("; incomplete GLSA corpus, unparseable files skipped: %d", skippedGLSAs)
+	}
+	if bugzilla == nil {
+		sources += "; Gentoo Bugzilla disabled"
+	} else {
+		sources += "; " + bugzilla.describe()
 	}
 	return fmt.Sprintf("flatcar-vex %s (sources: %s)", command, sources)
 }

@@ -69,6 +69,10 @@ func runGenerate(cmd *cobra.Command, opts generateOptions) error {
 	if err != nil {
 		return err
 	}
+	bugzilla, err := opts.loadBugzilla()
+	if err != nil {
+		return err
+	}
 	productID := opts.productID
 	if productID == "" {
 		if productID, err = deriveProductID(doc.Name); err != nil {
@@ -79,6 +83,10 @@ func runGenerate(cmd *cobra.Command, opts generateOptions) error {
 	// Both matchers return findings in the same form, so the document can
 	// be built from one combined list.
 	findings := glsa.Match(doc.Ebuilds, glsas, opts.arch)
+	if bugzilla != nil {
+		candidates, _ := bugzilla.snapshot.Match(doc.Ebuilds)
+		findings = append(findings, candidates...)
+	}
 	if opts.osvEnabled {
 		findingsPerSBOM, err := opts.matchOSV(cmd.Context(), doc)
 		if err != nil {
@@ -93,7 +101,7 @@ func runGenerate(cmd *cobra.Command, opts generateOptions) error {
 	vexDoc, err := vexgen.Build(findings, vexgen.Metadata{
 		Author:    opts.author,
 		ProductID: productID,
-		Tooling:   opts.tooling("generate", skippedGLSAs),
+		Tooling:   opts.tooling("generate", skippedGLSAs, bugzilla),
 	})
 	if err != nil {
 		return err
