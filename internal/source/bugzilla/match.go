@@ -74,7 +74,7 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 func summaryPackage(summary string) (string, bool) {
 	prefix, _, _ := strings.Cut(summary, ":")
 	fields := strings.Fields(strings.TrimLeft(strings.TrimSpace(prefix), "<>=~"))
-	if len(fields) == 0 {
+	if len(fields) == 0 || (len(fields) > 1 && strings.HasSuffix(fields[0], "-")) {
 		return "", false
 	}
 	name, ok := packageToken(fields[0])

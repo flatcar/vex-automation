@@ -281,6 +281,8 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl + libressl: vulnerabilities",
 		"dev-libs/openssl &libressl: vulnerabilities",
 		"<dev-libs/openssl- {3.4.8,3.5.9}: vulnerabilities",
+		"<dev-libs/openssl- 3.4.8: vulnerability",
+		"dev-libs/openssl- 3.5.9-r1: vulnerability",
 		"<media-libs/gst-plugins-{bad,base}-1.26.11: issue",
 	} {
 		if name, ok := summaryPackage(summary); ok {
