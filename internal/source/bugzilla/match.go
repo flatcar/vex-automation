@@ -16,10 +16,11 @@ import (
 const categoryPattern = `(?:(?:acct|app|cross|dev|games|gnome|gnustep|gui|kde|llvm|lxde|lxqt|mail|mate|media|net|perl|sci|sec|sys|www|x11|xfce)-[a-z0-9+_.-]+|virtual)`
 
 var (
-	packageName    = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
-	packageMention = regexp.MustCompile(categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
-	summaryURL     = regexp.MustCompile(`https?://\S+`)
-	cveAlias       = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
+	packageName         = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
+	packageMention      = regexp.MustCompile(categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
+	packageContinuation = regexp.MustCompile(`(?i)^\s*\(?\s*(?:[,/&+]|and/or\b|and\b|or\b)\s*(\S+)`)
+	summaryURL          = regexp.MustCompile(`https?://\S+`)
+	cveAlias            = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 )
 
 // Unresolved identifies a report whose package association cannot be trusted.
@@ -81,10 +82,17 @@ func summaryPackage(summary string) (string, bool) {
 	if !ok || !singlePackagePrefix(fields[1:], name) {
 		return "", false
 	}
-	mentions := packageMention.FindAllString(summaryURL.ReplaceAllString(summary, ""), -1)
+	summary = summaryURL.ReplaceAllString(summary, "")
+	mentions := packageMention.FindAllStringIndex(summary, -1)
 	for _, mention := range mentions {
-		if other, ok := packageToken(strings.TrimRight(mention, ".")); !ok || other != name {
+		if other, ok := packageToken(strings.TrimRight(summary[mention[0]:mention[1]], ".")); !ok || other != name {
 			return "", false
+		}
+		if next := packageContinuation.FindStringSubmatch(summary[mention[1]:]); next != nil {
+			token := strings.TrimLeft(strings.Trim(next[1], "().,;:"), "<>=~")
+			if other, ok := packageToken(token); !ok || other != name {
+				return "", false
+			}
 		}
 	}
 	return name, len(mentions) > 0
@@ -139,6 +147,12 @@ func packageToken(token string) (string, bool) {
 		if token[i] == '-' {
 			if _, err := portage.Compare(token[i+1:], token[i+1:]); err == nil {
 				return token[:i], packageName.MatchString(token[:i])
+			}
+			if separator := strings.IndexAny(token[i+1:], ",/&+"); separator >= 0 {
+				version := token[i+1:][:separator]
+				if _, err := portage.Compare(version, version); err == nil {
+					return "", false
+				}
 			}
 		}
 	}

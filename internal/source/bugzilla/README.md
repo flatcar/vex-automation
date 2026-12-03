@@ -42,6 +42,10 @@ This includes connectors after version text and split/unsupported brace lists.
 Connectors are case-insensitive, may be parenthesized and may follow a version's
 comma, slash, ampersand or plus without intervening whitespace. Package brace
 expansions remain ambiguous even when they contain whitespace after the colon.
+An explicit connector immediately after a qualified package mention must lead
+to the same qualified package, including after the colon. Abbreviated names
+stay unresolved; ordinary vulnerability prose without that list pattern does not.
+Version-attached package connectors in the first token also stay unresolved.
 A version separated from a trailing package hyphen stays unresolved, not a
 different package; only complete, whitespace-free version suffixes are accepted.
 
