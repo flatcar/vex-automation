@@ -17,8 +17,8 @@ const categoryPattern = `(?:(?:acct|app|cross|dev|games|gnome|gnustep|gui|kde|ll
 
 var (
 	packageName         = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
-	packageMention      = regexp.MustCompile(categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
-	packageContinuation = regexp.MustCompile(`(?i)^\s*\(?\s*(?:[,/&+]|and/or\b|and\b|or\b)\s*(\S+)`)
+	packageMention      = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
+	packageContinuation = regexp.MustCompile(`(?i)^[()\s]*(?:[,/&+]|and/or\b|and\b|or\b)\s*(\S+)`)
 	summaryURL          = regexp.MustCompile(`https?://\S+`)
 	cveAlias            = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 )

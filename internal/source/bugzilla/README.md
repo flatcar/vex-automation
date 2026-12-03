@@ -36,6 +36,7 @@ Other prefix words stay unresolved rather than silently narrowing package scope.
 The prefix and additional-package scan use the same known Gentoo category
 families. Unsupported prefixes stay unresolved. URL paths and slash-separated
 vulnerability/CVE prose are not additional packages; brace-led package lists are.
+Category matches start at word boundaries, not within prose words.
 Repeated references to the same package are not ambiguous. Abbreviated package
 lists such as `dev-libs/openssl and libressl` stay unresolved.
 This includes connectors after version text and split/unsupported brace lists.
@@ -43,8 +44,9 @@ Connectors are case-insensitive, may be parenthesized and may follow a version's
 comma, slash, ampersand or plus without intervening whitespace. Package brace
 expansions remain ambiguous even when they contain whitespace after the colon.
 An explicit connector immediately after a qualified package mention must lead
-to the same qualified package, including after the colon. Abbreviated names
-stay unresolved; ordinary vulnerability prose without that list pattern does not.
+to the same qualified package, including after the colon and across parentheses.
+Abbreviated names stay unresolved; ordinary vulnerability prose without that
+list pattern does not.
 Version-attached package connectors in the first token also stay unresolved.
 A version separated from a trailing package hyphen stays unresolved, not a
 different package; only complete, whitespace-free version suffixes are accepted.
