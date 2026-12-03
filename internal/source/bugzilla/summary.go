@@ -20,8 +20,10 @@ var (
 	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b)\s*(\S+)`)
 	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or)\b)[()\s]*$`)
 	summaryURL           = regexp.MustCompile(`(?i)https?://[^\s)\]}>"']+`)
-	slotSuffix           = regexp.MustCompile(`^:[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?`)
+	slotSuffix           = regexp.MustCompile(`^:(?:[=*]|[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?)`)
 	versionLike          = regexp.MustCompile(`^[<>=~]*[0-9]`)
+	versionIntroducer    = regexp.MustCompile(`(?i)^(?:versions?\s+[<>=~]*[0-9]|v[0-9])`)
+	summaryWrappers      = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ")
 )
 
 func summaryPackage(summary string) (string, bool) {
@@ -31,6 +33,7 @@ func summaryPackage(summary string) (string, bool) {
 		return "", false
 	}
 	summary = summaryURL.ReplaceAllString(summary, "")
+	summary = summaryWrappers.Replace(summary)
 	mentions := qualifiedMention.FindAllStringIndex(summary, -1)
 	for _, mention := range mentions {
 		token := strings.TrimRight(summary[mention[0]:mention[1]], ".")
@@ -112,8 +115,14 @@ func prefixReferencesSamePackage(fields []string, name string) bool {
 
 func continuesWithSamePackage(suffix, name string) bool {
 	suffix = slotSuffix.ReplaceAllString(suffix, "")
+	if strings.HasPrefix(suffix, "*") {
+		return false
+	}
 	for {
 		fields := packageListFields(suffix)
+		if versionIntroducer.MatchString(strings.Join(fields, " ")) {
+			return false
+		}
 		for len(fields) > 0 {
 			token := fields[0]
 			if versionLike.MatchString(token) {
@@ -143,6 +152,7 @@ func continuesWithSamePackage(suffix, name string) bool {
 }
 
 func precededBySamePackage(prefix, name string) bool {
+	prefix = strings.TrimRight(prefix, " \t\r\n<>=~")
 	fields := packageListFields(prefix)
 	if len(fields) > 0 && isSamePackageReference(fields[len(fields)-1], name) {
 		return true

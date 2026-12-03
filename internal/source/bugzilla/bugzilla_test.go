@@ -312,6 +312,13 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/openssl: affects openssl:stable and openssl":          "dev-libs/openssl",
 		"sys-libs/zlib: Zlib::GzipReader issue":                         "sys-libs/zlib",
 		"app-emulation/qemu-2.7.0-r5: 9pfs: memory leakage":             "app-emulation/qemu",
+		"dev-libs/openssl:= and openssl: vulnerabilities":               "dev-libs/openssl",
+		"dev-libs/openssl:* and openssl: vulnerabilities":               "dev-libs/openssl",
+		"sys-libs/zlib: affects [sys-libs/zlib] and [zlib]":             "sys-libs/zlib",
+		"sys-libs/zlib: affects `zlib` and 'zlib'":                      "sys-libs/zlib",
+		"dev-libs/openssl: affects OpenSSL and <dev-libs/openssl-3.5.9": "dev-libs/openssl",
+		"dev-libs/openssl: affects OpenSSL and <OpenSSL-3.5.9":          "dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL version check bypass":                "dev-libs/openssl",
 	} {
 		got, ok := summaryPackage(summary)
 		if !ok || got != want {
@@ -392,6 +399,18 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl: LibreSSL,OpenSSL,dev-libs/openssl",
 		"dev-libs/openssl: OpenSSL 1.2,1.3,LibreSSL",
 		"dev-libs/openssl and dev-libs/openssl,: issue",
+		"dev-libs/openssl:= and libressl: vulnerabilities",
+		"dev-libs/openssl:* and libressl: vulnerabilities",
+		"sys-libs/zlib: affects [sys-libs/zlib] and zlib-ng",
+		"sys-libs/zlib: affects `zlib` and zlib-ng",
+		"sys-libs/zlib: affects \"zlib\" and zlib-ng",
+		"sys-libs/zlib: affects zlib-ng and 'zlib'",
+		"dev-libs/openssl: affects openssl-3.* and libressl",
+		"dev-libs/openssl: affects dev-libs/openssl-3.* and libressl",
+		"dev-libs/openssl: affects OpenSSL versions 1.2 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL v1.2 and LibreSSL",
+		"dev-libs/openssl: affects LibreSSL and <dev-libs/openssl-3.5.9",
+		"dev-libs/openssl: affects LibreSSL and <OpenSSL-3.5.9",
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)

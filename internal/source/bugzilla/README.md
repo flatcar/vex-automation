@@ -56,6 +56,9 @@ and `, / & + |`; parentheses and intervening versions do not hide a list.
 Compact comma lists preserve brace-delimited versions. Unsupported version-like
 tokens remain unresolved. Slot/subslot suffixes such as `:0/3` do not affect package
 identity or hide a following list.
+Brackets, quotes and backticks do not hide list items. Bare slot operators
+(`:=`, `:*`) and comparison operators preserve list checks; wildcard tails and
+version introducers such as `versions 1.2` or `v1.2` remain unresolved.
 Thus `sys-libs/zlib: out-of-bounds read/write` is accepted, but
 `dev-libs/openssl: affects openssl-1.2 and libressl` is unresolved.
 
