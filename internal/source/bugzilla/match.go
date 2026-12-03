@@ -35,6 +35,10 @@ type Unresolved struct {
 // Match only establishes package identity. Versions and Gentoo bug resolutions
 // never turn a package reference into a vulnerability or remediation verdict.
 func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) {
+	reports := make(map[int]Bug, len(s.Bugs))
+	for _, bug := range s.Bugs {
+		reports[bug.ID] = bug
+	}
 	installed := map[string][]sbom.Package{}
 	for _, pkg := range packages {
 		if pkg.Ecosystem == sbom.Ebuild {
@@ -49,12 +53,7 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 			unresolved = append(unresolved, Unresolved{BugID: bug.ID, Reason: "summary does not identify exactly one package"})
 			continue
 		}
-		var ids []string
-		for _, alias := range bug.Alias {
-			if cveAlias.MatchString(alias) {
-				ids = append(ids, alias)
-			}
-		}
+		ids := reportCVEAliases(bug, name, reports)
 		slices.Sort(ids)
 		ids = slices.Compact(ids)
 		if len(ids) == 0 {
@@ -75,14 +74,41 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 	return findings, unresolved
 }
 
+func reportCVEAliases(bug Bug, name string, reports map[int]Bug) []string {
+	seen := map[int]bool{}
+	for !seen[bug.ID] {
+		seen[bug.ID] = true
+		var ids []string
+		for _, alias := range bug.Alias {
+			if cveAlias.MatchString(alias) {
+				ids = append(ids, alias)
+			}
+		}
+		if len(ids) > 0 || bug.DuplicateOf == nil {
+			return ids
+		}
+		target, exists := reports[*bug.DuplicateOf]
+		if !exists {
+			break
+		}
+		if other, ok := summaryPackage(target.Summary); !ok || other != name {
+			break
+		}
+		bug = target
+	}
+	return nil
+}
+
 func summaryPackage(summary string) (string, bool) {
 	prefix, _, _ := strings.Cut(summary, ":")
-	fields := strings.Fields(strings.TrimLeft(strings.TrimSpace(prefix), "<>=~"))
+	prefix = strings.TrimSpace(prefix)
+	withoutOperator := strings.TrimLeft(prefix, "<>=~")
+	fields := strings.Fields(withoutOperator)
 	if len(fields) == 0 || (len(fields) > 1 && strings.HasSuffix(fields[0], "-")) {
 		return "", false
 	}
 	name, ok := packageToken(fields[0])
-	if !ok || !singlePackagePrefix(fields[1:], name) {
+	if !ok || (prefix != withoutOperator && name == fields[0]) || !singlePackagePrefix(fields[1:], name) {
 		return "", false
 	}
 	summary = summaryURL.ReplaceAllString(summary, "")

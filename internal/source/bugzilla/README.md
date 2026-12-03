@@ -30,6 +30,12 @@ with a complete Gentoo version or version list. Portage's existing parser
 recognises version syntax; it does not establish applicability. Package-name
 brace expansions and multiple-package reports stay unresolved. Direct CVE aliases
 produce separate findings; a report without one uses `GENTOO-BUG-<id>`.
+An alias-free duplicate can reuse CVE aliases from an explicitly linked report
+in the same snapshot only when each report in the link chain unambiguously
+names the same package. Existing CVE aliases are preserved. Missing, cyclic or
+different/unclear-package targets retain the namespaced fallback; duplicate
+links never establish applicability or a fixed verdict. Each report retains its
+own supporting reference.
 Before the summary's colon, only recognized version/operator tokens, package
 connectors and repeated references to the same qualified package are accepted.
 Other prefix words stay unresolved rather than silently narrowing package scope.
@@ -50,6 +56,9 @@ that package-list check; prefix and suffix checks share the same version parser.
 Abbreviated names stay unresolved; ordinary vulnerability prose without that
 list pattern does not.
 Version-attached package connectors in the first token also stay unresolved.
+An operator-led package token must contain a recognized version suffix;
+unsupported versions such as `<dev-db/mysql-8.0.x` stay unresolved rather than
+silently becoming a different package name.
 A version separated from a trailing package hyphen stays unresolved, not a
 different package; only complete, whitespace-free version suffixes are accepted.
 

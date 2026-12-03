@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -245,6 +246,7 @@ func TestMatchAssociatesPackagesWithoutGuessingVersionRanges(t *testing.T) {
 func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 	for summary, want := range map[string]string{
 		"media-fonts/font-bh-100dpi: vulnerability":                     "media-fonts/font-bh-100dpi",
+		"dev-db/mysql-8.0.x: vulnerability":                             "dev-db/mysql-8.0.x",
 		"<media-fonts/font-bh-100dpi-1.0-r2: issue":                     "media-fonts/font-bh-100dpi",
 		"<dev-libs/openssl-{3.5.10,4.1.1}: issue":                       "dev-libs/openssl",
 		"sys-libs/zlib: out-of-bounds read/write":                       "sys-libs/zlib",
@@ -289,6 +291,7 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 	for _, summary := range []string{
 		"sys-libs/zlib and dev-libs/other: issue",
+		"<dev-db/mysql-8.0.x: vulnerabilities",
 		"sys-libs/zlib: also affects virtual/libc",
 		"sys-libs/zlib: affects sys-libs/zlib and zlib-ng",
 		"sys-libs/zlib: affects (sys-libs/zlib) and zlib-ng",
@@ -327,6 +330,78 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)
+		}
+	}
+}
+
+func TestMatchReconcilesSamePackageDuplicateAliases(t *testing.T) {
+	pkg := sbom.Package{Ecosystem: sbom.Ebuild, Category: "dev-libs", Name: "openssl", Version: "1", PURL: "pkg:ebuild/dev-libs/openssl@1"}
+	canonical := testBug(123, "dev-libs/openssl: issue", "CVE-2026-1234")
+	duplicate := testBug(124, "dev-libs/openssl: duplicate")
+	duplicate.DuplicateOf = &canonical.ID
+	chain := testBug(125, "dev-libs/openssl: duplicate chain")
+	chain.DuplicateOf = &duplicate.ID
+	unique := testBug(126, "dev-libs/openssl: another alias", "CVE-2026-5678")
+	unique.DuplicateOf = &canonical.ID
+	findings, unresolved := testSnapshot(canonical, duplicate, chain, unique).Match([]sbom.Package{pkg})
+	if len(findings) != 4 || len(unresolved) != 0 {
+		t.Fatalf("findings=%+v unresolved=%+v", findings, unresolved)
+	}
+	for _, finding := range findings {
+		want := "CVE-2026-1234"
+		if finding.RefID == "126" {
+			want = "CVE-2026-5678"
+		}
+		if finding.CVE != want {
+			t.Errorf("report %s: identity=%s, want %s", finding.RefID, finding.CVE, want)
+		}
+	}
+	findings = append(findings,
+		vuln.Finding{CVE: "CVE-2026-1234", Package: pkg, Source: vuln.SourceGLSA, Status: vuln.StatusFixed},
+		vuln.Finding{CVE: "CVE-2026-5678", Package: pkg, Source: vuln.SourceGLSA, Status: vuln.StatusFixed},
+	)
+	resolved := vuln.Resolve(findings)
+	if len(resolved) != 2 {
+		t.Fatalf("duplicates left extra uncertainty: %+v", resolved)
+	}
+	var references []string
+	for _, finding := range resolved {
+		if finding.Status != vuln.StatusFixed {
+			t.Errorf("duplicate weakened evaluated verdict: %+v", finding)
+		}
+		for _, reference := range finding.References {
+			references = append(references, reference.RefID)
+		}
+	}
+	slices.Sort(references)
+	if strings.Join(references, ",") != "123,124,125,126" {
+		t.Errorf("lost supporting reports: %v", references)
+	}
+}
+
+func TestMatchDoesNotInferDuplicateIdentityAcrossUnresolvedScope(t *testing.T) {
+	for _, targetSummary := range []string{"sys-libs/zlib: issue", "dev-libs/openssl and libressl: issue", "unknown report"} {
+		t.Run(targetSummary, func(t *testing.T) {
+			canonical := testBug(123, targetSummary, "CVE-2026-1234")
+			duplicate := testBug(124, "dev-libs/openssl: duplicate")
+			duplicate.DuplicateOf = &canonical.ID
+			pkg := sbom.Package{Ecosystem: sbom.Ebuild, Category: "dev-libs", Name: "openssl"}
+			findings, _ := testSnapshot(canonical, duplicate).Match([]sbom.Package{pkg})
+			if len(findings) != 1 || findings[0].CVE != "GENTOO-BUG-124" {
+				t.Fatalf("inferred identity across package scope: %+v", findings)
+			}
+		})
+	}
+}
+
+func TestMatchKeepsMissingAndCyclicDuplicateTargetsUncertain(t *testing.T) {
+	for _, targetID := range []int{124, 999} {
+		duplicate := testBug(124, "dev-libs/openssl: duplicate")
+		duplicate.DuplicateOf = &targetID
+		pkg := sbom.Package{Ecosystem: sbom.Ebuild, Category: "dev-libs", Name: "openssl"}
+		findings, unresolved := testSnapshot(duplicate).Match([]sbom.Package{pkg})
+		if len(findings) != 1 || findings[0].CVE != "GENTOO-BUG-124" || len(unresolved) != 0 {
+			t.Fatalf("target %d: findings=%+v unresolved=%+v", targetID, findings, unresolved)
 		}
 	}
 }
