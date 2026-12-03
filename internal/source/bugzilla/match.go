@@ -16,10 +16,12 @@ import (
 // Recognize Gentoo category families, not arbitrary hyphenated vulnerability prose.
 const categoryPattern = `(?:(?:acct|app|cross|dev|games|gnome|gnustep|gui|kde|llvm|lxde|lxqt|mail|mate|media|net|perl|sci|sec|sys|www|x11|xfce)-[a-z0-9+_.-]+|virtual)`
 
+const packageSeparators = `,/&+|`
+
 var (
 	packageName         = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
 	packageMention      = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
-	packageContinuation = regexp.MustCompile(`(?i)^[()\s]*(?:[,/&+]|and/or\b|and\b|or\b)\s*(\S+)`)
+	packageContinuation = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b)\s*(\S+)`)
 	summaryURL          = regexp.MustCompile(`https?://\S+`)
 	cveAlias            = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 )
@@ -122,7 +124,7 @@ func singlePackagePrefix(fields []string, name string) bool {
 		if field == "" {
 			continue
 		}
-		next := strings.TrimLeft(field, ",&/+")
+		next := strings.TrimLeft(field, packageSeparators)
 		wordConnector := slices.Contains([]string{"and", "or", "and/or"}, strings.ToLower(field))
 		if wordConnector || next == "" {
 			if i+1 >= len(fields) {
@@ -145,7 +147,7 @@ func versionRemainder(token string) string {
 	if _, err := portage.Compare(version, version); err == nil {
 		return ""
 	}
-	if separator := strings.IndexAny(version, ",/&+"); separator >= 0 {
+	if separator := strings.IndexAny(version, packageSeparators); separator >= 0 {
 		if _, err := portage.Compare(version[:separator], version[:separator]); err == nil {
 			return version[separator:]
 		}
@@ -170,7 +172,7 @@ func packageToken(token string) (string, bool) {
 			if _, err := portage.Compare(token[i+1:], token[i+1:]); err == nil {
 				return token[:i], packageName.MatchString(token[:i])
 			}
-			if separator := strings.IndexAny(token[i+1:], ",/&+"); separator >= 0 {
+			if separator := strings.IndexAny(token[i+1:], packageSeparators); separator >= 0 {
 				version := token[i+1:][:separator]
 				if _, err := portage.Compare(version, version); err == nil {
 					return "", false
