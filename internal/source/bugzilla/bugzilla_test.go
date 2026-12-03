@@ -326,6 +326,9 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/openssl: also affects OpenSSL":                        "dev-libs/openssl",
 		"dev-libs/openssl: affects OpenSSL as well as OpenSSL":          "dev-libs/openssl",
 		"dev-libs/openssl: OpenSSL 1.2 as well as dev-libs/openssl":     "dev-libs/openssl",
+		"dev-libs/openssl as well as dev-libs/openssl: issue":           "dev-libs/openssl",
+		"dev-libs/openssl AS WELL AS openssl-1.2: issue":                "dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL 1 as well as 2 and dev-libs/openssl": "dev-libs/openssl",
 		"net-analyzer/tcpdump: TCPDump {ISIS|RSVP} decoding issue":      "net-analyzer/tcpdump",
 	} {
 		got, ok := summaryPackage(summary)
@@ -449,6 +452,9 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl: affects OpenSSL 1.2 \u20141.3 and LibreSSL",
 		"dev-libs/openssl: affects OpenSSL >= v 3.0 and LibreSSL",
 		"dev-libs/openssl: affects LibreSSL",
+		"dev-libs/openssl as well as dev-libs/libressl: issue",
+		"dev-libs/openssl as well as: issue",
+		"dev-libs/openssl: LibreSSL 1.2 as well as 1.3 and dev-libs/openssl",
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)

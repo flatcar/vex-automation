@@ -19,6 +19,7 @@ var (
 	qualifiedMention     = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
 	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b|as\s+well\s+as\b)\s*(\S+)`)
 	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or|as\s+well\s+as)\b)[()\s]*$`)
+	multiwordConnector   = regexp.MustCompile(`(?i)\bas\s+well\s+as\b`)
 	summaryURL           = regexp.MustCompile("(?i)https?://[^\\s)\\]}>\"'`]+")
 	summaryDelimiter     = regexp.MustCompile(`:(?:\s|$)`)
 	slotSuffix           = regexp.MustCompile(`^:(?:[=*]|[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?)`)
@@ -212,6 +213,7 @@ func isWordConnector(token string) bool {
 }
 
 func packageListFields(text string) []string {
+	text = multiwordConnector.ReplaceAllString(text, "and")
 	var spaced strings.Builder
 	inBraces := false
 	for _, character := range text {
