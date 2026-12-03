@@ -319,6 +319,9 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/openssl: affects OpenSSL and <dev-libs/openssl-3.5.9": "dev-libs/openssl",
 		"dev-libs/openssl: affects OpenSSL and <OpenSSL-3.5.9":          "dev-libs/openssl",
 		"dev-libs/openssl: OpenSSL version check bypass":                "dev-libs/openssl",
+		"dev-libs/openssl:0 dev-libs/openssl:0/3: issue":                "dev-libs/openssl",
+		"<dev-libs/openssl-3.5.9:0/3: issue":                            "dev-libs/openssl",
+		"sys-libs/zlib: see `https://example.org/dev-libs/openssl`":     "sys-libs/zlib",
 	} {
 		got, ok := summaryPackage(summary)
 		if !ok || got != want {
@@ -411,6 +414,16 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl: affects OpenSSL v1.2 and LibreSSL",
 		"dev-libs/openssl: affects LibreSSL and <dev-libs/openssl-3.5.9",
 		"dev-libs/openssl: affects LibreSSL and <OpenSSL-3.5.9",
+		"sys-libs/zlib: see `https://example.org/advisory`,dev-libs/openssl",
+		"dev-libs/openssl: affects OpenSSL versions >= 3.5.9 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL version < 1.2 and LibreSSL",
+		"dev-libs/openssl:0 libressl: vulnerabilities",
+		"dev-libs/openssl:0/3 libressl: vulnerabilities",
+		"dev-libs/openssl:= libressl: vulnerabilities",
+		"<dev-libs/openssl:0: issue",
+		"dev-libs/openssl: affects openssl- 1.2 and libressl",
+		"dev-libs/openssl: affects OpenSSL- {1.2,1.3} and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL-v1.2 and LibreSSL",
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)

@@ -19,15 +19,19 @@ var (
 	qualifiedMention     = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
 	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b)\s*(\S+)`)
 	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or)\b)[()\s]*$`)
-	summaryURL           = regexp.MustCompile(`(?i)https?://[^\s)\]}>"']+`)
+	summaryURL           = regexp.MustCompile("(?i)https?://[^\\s)\\]}>\"'`]+")
+	summaryDelimiter     = regexp.MustCompile(`:(?:\s|$)`)
 	slotSuffix           = regexp.MustCompile(`^:(?:[=*]|[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?)`)
 	versionLike          = regexp.MustCompile(`^[<>=~]*[0-9]`)
-	versionIntroducer    = regexp.MustCompile(`(?i)^(?:versions?\s+[<>=~]*[0-9]|v[0-9])`)
+	versionIntroducer    = regexp.MustCompile(`(?i)^(?:versions?\s+[<>=~]*\s*[0-9]|v[0-9])`)
 	summaryWrappers      = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ")
 )
 
 func summaryPackage(summary string) (string, bool) {
-	prefix, _, _ := strings.Cut(summary, ":")
+	prefix := summary
+	if delimiter := summaryDelimiter.FindStringIndex(summary); delimiter != nil {
+		prefix = summary[:delimiter[0]]
+	}
 	name, ok := packagePrefix(strings.TrimSpace(prefix))
 	if !ok {
 		return "", false
@@ -43,7 +47,7 @@ func summaryPackage(summary string) (string, bool) {
 		}
 	}
 	_, baseName, _ := strings.Cut(name, "/")
-	unqualifiedMention := regexp.MustCompile(`(?i)\b(` + regexp.QuoteMeta(baseName) + `(?:-\{[^}]*\}[a-zA-Z0-9+_.-]*|-[0-9][a-zA-Z0-9_.-]*)?)(?:$|[^a-zA-Z0-9_.-]|\.(?:$|\s))`)
+	unqualifiedMention := regexp.MustCompile(`(?i)\b(` + regexp.QuoteMeta(baseName) + `(?:-\{[^}]*\}[a-zA-Z0-9+_.-]*|-(?:v?[0-9][a-zA-Z0-9_.-]*)?)?)(?:$|[^a-zA-Z0-9_.-]|\.(?:$|\s))`)
 	for _, mention := range unqualifiedMention.FindAllStringSubmatchIndex(summary, -1) {
 		start, end := mention[2], mention[3]
 		token := strings.TrimRight(summary[start:end], ".")
@@ -79,8 +83,9 @@ func packagePrefix(prefix string) (string, bool) {
 		token = strings.TrimSuffix(token, ",")
 	}
 	name, ok := parsePackageToken(token)
+	withoutSlot, _, _ := strings.Cut(token, ":")
 	// A leading operator must qualify a recognized version, not an arbitrary name.
-	if !ok || (prefix != withoutOperator && name == token) || !prefixReferencesSamePackage(fields[1:], name) {
+	if !ok || (prefix != withoutOperator && name == withoutSlot) || !prefixReferencesSamePackage(fields[1:], name) {
 		return "", false
 	}
 	return name, true
@@ -106,7 +111,7 @@ func prefixReferencesSamePackage(fields []string, name string) bool {
 			next = fields[index+1]
 		}
 		token := strings.TrimLeft(strings.Trim(next, "(),"), "<>=~")
-		if !isSamePackage(token, name) {
+		if !isSamePackageReference(token, name) {
 			return false
 		}
 	}

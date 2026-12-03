@@ -26,8 +26,10 @@ are valid. Reports also require a nonempty status and explicit resolution, URL,
 Failed requests, API faults or incomplete data fail the sync.
 
 Only a complete, validated snapshot replaces the previous file. Saving creates
-parent directories, preserves existing permissions and enforces the reader's
-512 MiB limit. New files are owner-readable/writable only.
+parent directories, preserves existing permission mode bits and enforces the
+reader's 512 MiB limit. Replacement inherits ownership from the creating process
+and parent directory, as with GLSA replacement. On Unix, use a setgid parent for
+shared-group readers. New files are owner-readable/writable only.
 
 `generate` and `diff` opt in with `--bugzilla-file`; loading is offline and both
 diff sides use the same snapshot. Output `tooling` records the source, fetch
@@ -36,7 +38,8 @@ is disabled. Full reports remain in the snapshot.
 
 ## Package identity, not applicability
 
-The parser first validates the prefix before the colon, then checks the summary
+The parser first validates the prefix before the colon-and-whitespace delimiter
+(or terminal colon), retaining slot colons, then checks the summary
 for conflicting package references. It accepts known Gentoo category families
 and complete, whitespace-free version suffixes or brace-delimited version lists,
 using the existing Portage parser. A leading operator requires a recognized
