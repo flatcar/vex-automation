@@ -23,7 +23,7 @@ var (
 	summaryDelimiter     = regexp.MustCompile(`:(?:\s|$)`)
 	slotSuffix           = regexp.MustCompile(`^:(?:[=*]|[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?)`)
 	versionLike          = regexp.MustCompile(`^[<>=~]*[0-9]`)
-	versionIntroducer    = regexp.MustCompile(`(?i)^(?:versions?\s+[<>=~]*\s*[0-9]|v[0-9])`)
+	versionIntroducer    = regexp.MustCompile(`(?i)^(?:(?:versions?|up\s+to)\s+[<>=~]*\s*v?[0-9]|[<>=~]*\s*v[0-9])`)
 	summaryWrappers      = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ")
 )
 
@@ -125,10 +125,10 @@ func continuesWithSamePackage(suffix, name string) bool {
 	}
 	for {
 		fields := packageListFields(suffix)
-		if versionIntroducer.MatchString(strings.Join(fields, " ")) {
-			return false
-		}
 		for len(fields) > 0 {
+			if versionIntroducer.MatchString(strings.Join(fields, " ")) {
+				return false
+			}
 			token := fields[0]
 			if versionLike.MatchString(token) {
 				token = strings.TrimRight(token, ".:;")

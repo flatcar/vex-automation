@@ -61,7 +61,8 @@ tokens remain unresolved. Slot/subslot suffixes such as `:0/3` do not affect pac
 identity or hide a following list.
 Brackets, quotes and backticks do not hide list items. Bare slot operators
 (`:=`, `:*`) and comparison operators preserve list checks; wildcard tails and
-version introducers such as `versions 1.2` or `v1.2` remain unresolved.
+version introducers such as `versions 1.2`, `>=v1.2` or `up to 1.2` remain
+unresolved, including after a consumed comparison operator.
 Thus `sys-libs/zlib: out-of-bounds read/write` is accepted, but
 `dev-libs/openssl: affects openssl-1.2 and libressl` is unresolved.
 
