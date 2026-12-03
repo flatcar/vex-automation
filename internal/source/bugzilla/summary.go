@@ -19,7 +19,7 @@ var (
 	qualifiedMention     = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
 	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b)\s*(\S+)`)
 	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or)\b)[()\s]*$`)
-	summaryURL           = regexp.MustCompile(`https?://\S+`)
+	summaryURL           = regexp.MustCompile(`(?i)https?://\S+`)
 )
 
 func summaryPackage(summary string) (string, bool) {
@@ -38,19 +38,29 @@ func summaryPackage(summary string) (string, bool) {
 		}
 	}
 	_, baseName, _ := strings.Cut(name, "/")
-	unqualifiedMention := regexp.MustCompile(`(?i)\b(` + regexp.QuoteMeta(baseName) + `(?:-\{[^}]*\}|-[0-9][a-zA-Z0-9_.-]*)?)(?:$|[^a-zA-Z0-9_.-])`)
+	unqualifiedMention := regexp.MustCompile(`(?i)\b(` + regexp.QuoteMeta(baseName) + `(?:-\{[^}]*\}|-[0-9][a-zA-Z0-9_.-]*)?)(?:$|[^a-zA-Z0-9_.-]|\.(?:$|\s))`)
 	for _, mention := range unqualifiedMention.FindAllStringSubmatchIndex(summary, -1) {
 		start, end := mention[2], mention[3]
+		token := strings.TrimRight(summary[start:end], ".")
 		suffix := summary[end:]
-		if strings.HasPrefix(suffix, "{") || !continuesWithSamePackage(suffix, name) {
+		if !isSamePackageReference(token, name) || strings.HasPrefix(suffix, "{") ||
+			!continuesWithSamePackage(suffix, name) {
 			return "", false
 		}
-		// Qualified mentions already include their category in the preceding check.
-		if start > 0 && summary[start-1] != '/' && !precededBySamePackage(summary[:start], name) {
+		if !inQualifiedMention(start, mentions) && !precededBySamePackage(summary[:start], name) {
 			return "", false
 		}
 	}
 	return name, len(mentions) > 0
+}
+
+func inQualifiedMention(start int, mentions [][]int) bool {
+	for _, mention := range mentions {
+		if start >= mention[0] && start < mention[1] {
+			return true
+		}
+	}
+	return false
 }
 
 func packagePrefix(prefix string) (string, bool) {
@@ -74,7 +84,7 @@ func prefixReferencesSamePackage(fields []string, name string) bool {
 			continue
 		}
 		next := strings.TrimLeft(field, packageSeparators)
-		if slices.Contains([]string{"and", "or", "and/or"}, strings.ToLower(field)) || next == "" {
+		if isWordConnector(field) || next == "" {
 			if index+1 >= len(fields) {
 				return false
 			}
@@ -122,14 +132,33 @@ func precededBySamePackage(prefix, name string) bool {
 		return true
 	}
 	fields = packageListFields(prefix[:connector[0]])
-	for len(fields) > 0 && versionRemainder(strings.TrimRight(fields[len(fields)-1], packageSeparators)) == "" {
+	for len(fields) > 0 && isVersionList(fields[len(fields)-1]) {
 		fields = fields[:len(fields)-1]
+		if len(fields) > 0 && isWordConnector(fields[len(fields)-1]) {
+			fields = fields[:len(fields)-1]
+		}
 	}
 	if len(fields) == 0 {
 		return false
 	}
 	token := strings.TrimLeft(strings.Trim(fields[len(fields)-1], "().,;:"), "<>=~")
 	return isSamePackageReference(token, name)
+}
+
+func isVersionList(token string) bool {
+	versions := strings.FieldsFunc(token, func(character rune) bool {
+		return strings.ContainsRune(packageSeparators, character)
+	})
+	for _, version := range versions {
+		if versionRemainder(version) != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func isWordConnector(token string) bool {
+	return slices.Contains([]string{"and", "or", "and/or"}, strings.ToLower(token))
 }
 
 func packageListFields(text string) []string {
