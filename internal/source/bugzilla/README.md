@@ -43,7 +43,8 @@ using the existing Portage parser. A leading operator requires a recognized
 version. Unknown prefix words, split versions, package-name brace expansions and
 multi-package reports stay unresolved.
 
-HTTP(S) URLs are excluded from the additional-reference scan. Qualified package
+HTTP(S) URLs are excluded up to whitespace or a closing delimiter, preserving
+adjacent package references. Qualified package
 references start at word boundaries, so slash-separated vulnerability/CVE prose
 is not a package. Repeated references to the same package are allowed. A list
 following a qualified reference, or the prefix package's bare name, must continue
@@ -52,6 +53,9 @@ names are compared case-insensitively. Bare-name brace expansions such as
 `zlib{,-ng}` remain ambiguous; version lists such as `zlib-{1.2,1.3}` remain valid.
 Connectors include case-insensitive `and`, `or`, `and/or`
 and `, / & + |`; parentheses and intervening versions do not hide a list.
+Compact comma lists preserve brace-delimited versions. Unsupported version-like
+tokens remain unresolved. Slot/subslot suffixes such as `:0/3` do not affect package
+identity or hide a following list.
 Thus `sys-libs/zlib: out-of-bounds read/write` is accepted, but
 `dev-libs/openssl: affects openssl-1.2 and libressl` is unresolved.
 

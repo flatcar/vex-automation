@@ -298,6 +298,20 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/libsigc++: libsigc++ (dev-libs/libsigc++) issue":      "dev-libs/libsigc++",
 		"sys-libs/zlib: https://example.org/advisory/sys-libs/other":    "sys-libs/zlib",
 		"sys-libs/zlib: HTTPS://example.org/dev-libs/openssl":           "sys-libs/zlib",
+		"<dev-libs/openssl-3.5.9, <dev-libs/openssl-3.4.1: issue":       "dev-libs/openssl",
+		"dev-libs/openssl: affects OpenSSL,OpenSSL,OpenSSL":             "dev-libs/openssl",
+		"dev-libs/openssl: affects OpenSSL 1.2,1.3,1.4":                 "dev-libs/openssl",
+		"dev-libs/openssl: affects OpenSSL 1.2.":                        "dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL 1.2,1.3,1.4 and dev-libs/openssl":    "dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL,OpenSSL,dev-libs/openssl":            "dev-libs/openssl",
+		"dev-libs/openssl,dev-libs/openssl,dev-libs/openssl: issue":     "dev-libs/openssl",
+		"dev-libs/openssl and dev-libs/openssl,dev-libs/openssl: issue": "dev-libs/openssl",
+		"sys-libs/zlib: see (https://example.org/dev-libs/openssl)":     "sys-libs/zlib",
+		"dev-libs/openssl:0/3: issue":                                   "dev-libs/openssl",
+		"dev-libs/openssl: affects dev-libs/openssl:0/3 and openssl":    "dev-libs/openssl",
+		"dev-libs/openssl: affects openssl:stable and openssl":          "dev-libs/openssl",
+		"sys-libs/zlib: Zlib::GzipReader issue":                         "sys-libs/zlib",
+		"app-emulation/qemu-2.7.0-r5: 9pfs: memory leakage":             "app-emulation/qemu",
 	} {
 		got, ok := summaryPackage(summary)
 		if !ok || got != want {
@@ -364,6 +378,20 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"<dev-libs/openssl- 3.4.8: vulnerability",
 		"dev-libs/openssl- 3.5.9-r1: vulnerability",
 		"<media-libs/gst-plugins-{bad,base}-1.26.11: issue",
+		"sys-libs/zlib: see (https://example.org/advisory),dev-libs/openssl",
+		"sys-libs/zlib: see [https://example.org/advisory],dev-libs/openssl",
+		"dev-libs/openssl:0 and libressl: vulnerabilities",
+		"dev-libs/openssl: affects dev-libs/openssl:0 and libressl",
+		"dev-libs/openssl: affects openssl:stable and libressl",
+		"sys-libs/zlib: affects zlib-{ng,compat}-1.2",
+		"<dev-libs/openssl-3.5.9, <dev-libs/libressl-3.4.1: issue",
+		"<dev-libs/openssl, <dev-libs/openssl: issue",
+		"dev-libs/openssl: affects openssl 3.x and libressl",
+		"dev-libs/openssl: affects openssl >=3.* and libressl",
+		"dev-libs/openssl: affects OpenSSL,OpenSSL,LibreSSL",
+		"dev-libs/openssl: LibreSSL,OpenSSL,dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL 1.2,1.3,LibreSSL",
+		"dev-libs/openssl and dev-libs/openssl,: issue",
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)

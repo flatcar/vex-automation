@@ -19,7 +19,9 @@ var (
 	qualifiedMention     = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
 	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b)\s*(\S+)`)
 	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or)\b)[()\s]*$`)
-	summaryURL           = regexp.MustCompile(`(?i)https?://\S+`)
+	summaryURL           = regexp.MustCompile(`(?i)https?://[^\s)\]}>"']+`)
+	slotSuffix           = regexp.MustCompile(`^:[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?`)
+	versionLike          = regexp.MustCompile(`^[<>=~]*[0-9]`)
 )
 
 func summaryPackage(summary string) (string, bool) {
@@ -38,7 +40,7 @@ func summaryPackage(summary string) (string, bool) {
 		}
 	}
 	_, baseName, _ := strings.Cut(name, "/")
-	unqualifiedMention := regexp.MustCompile(`(?i)\b(` + regexp.QuoteMeta(baseName) + `(?:-\{[^}]*\}|-[0-9][a-zA-Z0-9_.-]*)?)(?:$|[^a-zA-Z0-9_.-]|\.(?:$|\s))`)
+	unqualifiedMention := regexp.MustCompile(`(?i)\b(` + regexp.QuoteMeta(baseName) + `(?:-\{[^}]*\}[a-zA-Z0-9+_.-]*|-[0-9][a-zA-Z0-9_.-]*)?)(?:$|[^a-zA-Z0-9_.-]|\.(?:$|\s))`)
 	for _, mention := range unqualifiedMention.FindAllStringSubmatchIndex(summary, -1) {
 		start, end := mention[2], mention[3]
 		token := strings.TrimRight(summary[start:end], ".")
@@ -65,13 +67,17 @@ func inQualifiedMention(start int, mentions [][]int) bool {
 
 func packagePrefix(prefix string) (string, bool) {
 	withoutOperator := strings.TrimLeft(prefix, "<>=~")
-	fields := strings.Fields(withoutOperator)
+	fields := packageListFields(withoutOperator)
 	if len(fields) == 0 || (len(fields) > 1 && strings.HasSuffix(fields[0], "-")) {
 		return "", false
 	}
-	name, ok := parsePackageToken(fields[0])
+	token := fields[0]
+	if len(fields) > 1 {
+		token = strings.TrimSuffix(token, ",")
+	}
+	name, ok := parsePackageToken(token)
 	// A leading operator must qualify a recognized version, not an arbitrary name.
-	if !ok || (prefix != withoutOperator && name == fields[0]) || !prefixReferencesSamePackage(fields[1:], name) {
+	if !ok || (prefix != withoutOperator && name == token) || !prefixReferencesSamePackage(fields[1:], name) {
 		return "", false
 	}
 	return name, true
@@ -79,6 +85,12 @@ func packagePrefix(prefix string) (string, bool) {
 
 func prefixReferencesSamePackage(fields []string, name string) bool {
 	for index, field := range fields {
+		if strings.HasSuffix(field, ",") {
+			if index+1 == len(fields) {
+				return false
+			}
+			field = strings.TrimSuffix(field, ",")
+		}
 		field = versionRemainder(strings.Trim(field, "()"))
 		if field == "" {
 			continue
@@ -90,7 +102,7 @@ func prefixReferencesSamePackage(fields []string, name string) bool {
 			}
 			next = fields[index+1]
 		}
-		token := strings.TrimLeft(strings.Trim(next, "()"), "<>=~")
+		token := strings.TrimLeft(strings.Trim(next, "(),"), "<>=~")
 		if !isSamePackage(token, name) {
 			return false
 		}
@@ -99,11 +111,19 @@ func prefixReferencesSamePackage(fields []string, name string) bool {
 }
 
 func continuesWithSamePackage(suffix, name string) bool {
+	suffix = slotSuffix.ReplaceAllString(suffix, "")
 	for {
 		fields := packageListFields(suffix)
 		for len(fields) > 0 {
-			fields[0] = versionRemainder(fields[0])
+			token := fields[0]
+			if versionLike.MatchString(token) {
+				token = strings.TrimRight(token, ".:;")
+			}
+			fields[0] = versionRemainder(token)
 			if fields[0] != "" {
+				if versionLike.MatchString(fields[0]) {
+					return false
+				}
 				break
 			}
 			fields = fields[1:]
@@ -162,13 +182,28 @@ func isWordConnector(token string) bool {
 }
 
 func packageListFields(text string) []string {
-	return strings.FieldsFunc(text, func(character rune) bool {
+	var spaced strings.Builder
+	inBraces := false
+	for _, character := range text {
+		switch character {
+		case '{':
+			inBraces = true
+		case '}':
+			inBraces = false
+		}
+		spaced.WriteRune(character)
+		if character == ',' && !inBraces {
+			spaced.WriteByte(' ')
+		}
+	}
+	return strings.FieldsFunc(spaced.String(), func(character rune) bool {
 		return unicode.IsSpace(character) || character == '(' || character == ')'
 	})
 }
 
 func isSamePackageReference(token, name string) bool {
-	if strings.Contains(token, "/") {
+	withoutSlot, _, _ := strings.Cut(token, ":")
+	if strings.Contains(withoutSlot, "/") {
 		return isSamePackage(token, name)
 	}
 	category, _, _ := strings.Cut(name, "/")
@@ -182,6 +217,12 @@ func isSamePackage(token, name string) bool {
 }
 
 func parsePackageToken(token string) (string, bool) {
+	if withoutSlot, slot, found := strings.Cut(token, ":"); found {
+		if slotSuffix.FindString(":"+slot) != ":"+slot {
+			return "", false
+		}
+		token = withoutSlot
+	}
 	if name, versions, found := strings.Cut(token, "-{"); found {
 		if !strings.HasSuffix(versions, "}") {
 			return "", false
