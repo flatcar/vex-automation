@@ -261,6 +261,8 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/openssl (and dev-libs/openssl): issue":             "dev-libs/openssl",
 		"dev-libs/openssl < 3.5.9, dev-libs/openssl: issue":          "dev-libs/openssl",
 		"dev-libs/openssl <3.5.9/dev-libs/openssl: issue":            "dev-libs/openssl",
+		"dev-libs/openssl <3.5.9&dev-libs/openssl: issue":            "dev-libs/openssl",
+		"dev-libs/openssl <3.5.9+dev-libs/openssl: issue":            "dev-libs/openssl",
 		"dev-libs/libsigc++: issue":                                  "dev-libs/libsigc++",
 		"sys-libs/zlib: https://example.org/advisory/sys-libs/other": "sys-libs/zlib",
 	} {
@@ -286,6 +288,9 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl &libressl: vulnerabilities",
 		"dev-libs/openssl < 3.5.9, libressl: vulnerabilities",
 		"dev-libs/openssl <3.5.9/libressl: vulnerabilities",
+		"dev-libs/openssl <3.5.9&libressl: vulnerabilities",
+		"dev-libs/openssl <3.5.9+libressl: vulnerabilities",
+		"sys-libs/zlib: issue affects sys-libs/zlib{, -ng}",
 		"dev-libs/openssl AND libressl: vulnerabilities",
 		"dev-libs/openssl (and libressl): vulnerabilities",
 		"<dev-libs/openssl- {3.4.8,3.5.9}: vulnerabilities",

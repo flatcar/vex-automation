@@ -37,7 +37,8 @@ Repeated references to the same package are not ambiguous. Abbreviated package
 lists such as `dev-libs/openssl and libressl` stay unresolved.
 This includes connectors after version text and split/unsupported brace lists.
 Connectors are case-insensitive, may be parenthesized and may follow a version's
-comma or slash without intervening whitespace.
+comma, slash, ampersand or plus without intervening whitespace. Package brace
+expansions remain ambiguous even when they contain whitespace after the colon.
 A version separated from a trailing package hyphen stays unresolved, not a
 different package; only complete, whitespace-free version suffixes are accepted.
 

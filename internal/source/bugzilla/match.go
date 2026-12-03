@@ -17,7 +17,7 @@ const categoryPattern = `(?:(?:acct|app|cross|dev|games|gnome|gnustep|gui|kde|ll
 
 var (
 	packageName    = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
-	packageMention = regexp.MustCompile(categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}\s]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
+	packageMention = regexp.MustCompile(categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
 	summaryURL     = regexp.MustCompile(`https?://\S+`)
 	cveAlias       = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
 )
@@ -95,7 +95,7 @@ func singlePackagePrefix(fields []string, name string) bool {
 		field = strings.Trim(field, "()")
 		next := strings.TrimLeft(field, ",&/+")
 		wordConnector := slices.Contains([]string{"and", "or", "and/or"}, strings.ToLower(field))
-		if separator := strings.IndexAny(field, ",/"); separator >= 0 {
+		if separator := strings.IndexAny(field, ",/&+"); separator >= 0 {
 			version := strings.TrimLeft(field[:separator], "<>=~")
 			if _, err := portage.Compare(version, version); err == nil {
 				next = field[separator+1:]
