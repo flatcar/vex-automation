@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/flatcar/vex-automation/internal/portage"
 	"github.com/flatcar/vex-automation/internal/sbom"
@@ -88,36 +89,41 @@ func summaryPackage(summary string) (string, bool) {
 		if other, ok := packageToken(strings.TrimRight(summary[mention[0]:mention[1]], ".")); !ok || other != name {
 			return "", false
 		}
-		if next := packageContinuation.FindStringSubmatch(summary[mention[1]:]); next != nil {
-			token := strings.TrimLeft(strings.Trim(next[1], "().,;:"), "<>=~")
-			if other, ok := packageToken(token); !ok || other != name {
-				return "", false
-			}
+		if !samePackageContinuation(summary[mention[1]:], name) {
+			return "", false
 		}
 	}
 	return name, len(mentions) > 0
 }
 
+func samePackageContinuation(suffix, name string) bool {
+	fields := strings.FieldsFunc(suffix, func(r rune) bool {
+		return unicode.IsSpace(r) || r == '(' || r == ')'
+	})
+	for len(fields) > 0 {
+		fields[0] = versionRemainder(fields[0])
+		if fields[0] != "" {
+			break
+		}
+		fields = fields[1:]
+	}
+	next := packageContinuation.FindStringSubmatch(strings.Join(fields, " "))
+	if next == nil {
+		return true
+	}
+	token := strings.TrimLeft(strings.Trim(next[1], "().,;:"), "<>=~")
+	other, ok := packageToken(token)
+	return ok && other == name
+}
+
 func singlePackagePrefix(fields []string, name string) bool {
 	for i, field := range fields {
-		field = strings.Trim(field, "()")
+		field = versionRemainder(strings.Trim(field, "()"))
+		if field == "" {
+			continue
+		}
 		next := strings.TrimLeft(field, ",&/+")
 		wordConnector := slices.Contains([]string{"and", "or", "and/or"}, strings.ToLower(field))
-		if separator := strings.IndexAny(field, ",/&+"); separator >= 0 {
-			version := strings.TrimLeft(field[:separator], "<>=~")
-			if _, err := portage.Compare(version, version); err == nil {
-				next = field[separator+1:]
-			}
-		}
-		if next == field && !wordConnector {
-			version := strings.TrimLeft(field, "<>=~")
-			if version == "" {
-				continue
-			}
-			if _, err := portage.Compare(version, version); err == nil {
-				continue
-			}
-		}
 		if wordConnector || next == "" {
 			if i+1 >= len(fields) {
 				return false
@@ -129,6 +135,22 @@ func singlePackagePrefix(fields []string, name string) bool {
 		}
 	}
 	return true
+}
+
+func versionRemainder(token string) string {
+	version := strings.TrimLeft(token, "<>=~")
+	if version == "" {
+		return ""
+	}
+	if _, err := portage.Compare(version, version); err == nil {
+		return ""
+	}
+	if separator := strings.IndexAny(version, ",/&+"); separator >= 0 {
+		if _, err := portage.Compare(version[:separator], version[:separator]); err == nil {
+			return version[separator:]
+		}
+	}
+	return token
 }
 
 func packageToken(token string) (string, bool) {

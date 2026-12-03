@@ -45,6 +45,8 @@ comma, slash, ampersand or plus without intervening whitespace. Package brace
 expansions remain ambiguous even when they contain whitespace after the colon.
 An explicit connector immediately after a qualified package mention must lead
 to the same qualified package, including after the colon and across parentheses.
+Recognized version/operator tokens between the mention and connector do not hide
+that package-list check; prefix and suffix checks share the same version parser.
 Abbreviated names stay unresolved; ordinary vulnerability prose without that
 list pattern does not.
 Version-attached package connectors in the first token also stay unresolved.
