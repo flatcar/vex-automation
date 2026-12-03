@@ -39,6 +39,9 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 			unresolved = append(unresolved, Unresolved{BugID: bug.ID, Reason: "summary does not identify exactly one package"})
 			continue
 		}
+		if len(installed[name]) == 0 {
+			continue
+		}
 		ids := reportCVEAliases(bug, name, reports)
 		slices.Sort(ids)
 		ids = slices.Compact(ids)

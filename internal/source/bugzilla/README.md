@@ -39,11 +39,13 @@ is disabled. Full reports remain in the snapshot.
 
 ## Package identity, not applicability
 
-The parser first validates the prefix before the colon-and-whitespace delimiter
-(or terminal colon), retaining slot colons, then checks the summary
-for conflicting package references. It accepts known Gentoo category families
-and complete, whitespace-free version suffixes or brace-delimited version lists,
-using the existing Portage parser. A leading operator requires a recognized
+The parser normalizes Unicode whitespace, then validates the prefix before the
+colon-and-whitespace delimiter (or terminal colon), retaining slot colons, then
+checks the summary for conflicting package references. It accepts known Gentoo
+category families and package names without dots, following
+[PMS 3.1.2](https://projects.gentoo.org/pms/9/pms.html#package-names).
+Complete, whitespace-free version suffixes or brace-delimited version lists use
+the existing Portage parser. A leading operator requires a recognized
 version. Unknown prefix words, split versions, package-name brace expansions and
 multi-package reports stay unresolved.
 
@@ -55,18 +57,19 @@ following a qualified reference, or the prefix package's bare name, must continu
 with that same package. Preceding list items must also name that package, and bare
 names are compared case-insensitively. Bare-name brace expansions such as
 `zlib{,-ng}` remain ambiguous; version lists such as `zlib-{1.2,1.3}` remain valid.
-Connectors include case-insensitive `and`, `or`, `and/or`, `as well as`
+Connectors include case-insensitive `and`, `or`, `and/or`, `as well as`, `along with`
 and `, ; / & + |`; parentheses and intervening versions do not hide a list.
 Compact comma lists preserve brace-delimited versions. Unsupported version-like
 tokens remain unresolved. Slot/subslot suffixes such as `:0/3` do not affect package
 identity or hide a following list.
-Brackets, ASCII/curly quotes, possessives and backticks do not hide list items. Bare slot operators
+Brackets, ASCII/curly quotes, possessives and backticks do not hide list items.
+Bare slot operators
 (`:=`, `:*`) and comparison operators preserve list checks; wildcard tails and
 version introducers such as `versions 1.2`, `>=v1.2` or `up to 1.2` remain
 unresolved, including detached braces, `before` and numeric ranges, and after a
 consumed comparison operator. `all versions` is also unsupported.
-The explicit `affects` cue, with an optional colon, must name the same
-package, even when the prefix package is not repeated elsewhere.
+The explicit `affects` cue, with an optional colon (no following space required),
+must name the same package, even when the prefix package is not repeated elsewhere.
 Thus `sys-libs/zlib: out-of-bounds read/write` is accepted, but
 `dev-libs/openssl: affects openssl-1.2 and libressl` is unresolved.
 
@@ -74,6 +77,8 @@ Each CVE alias produces a separate candidate; reports without one use
 `GENTOO-BUG-<id>`. An alias-free duplicate can reuse CVEs from its linked report
 only through a same-package chain in this snapshot. Missing, cyclic or ambiguous
 targets retain the fallback. Each report keeps its own reference.
+Alias-chain resolution is skipped when the package has no installed matches;
+unresolved-summary diagnostics are still collected.
 
 Every match is an `under_investigation` candidate. `vuln.Resolve` attaches it to
 evaluated findings only for the same vulnerability and exact installed package,

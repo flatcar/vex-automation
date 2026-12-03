@@ -246,7 +246,6 @@ func TestMatchAssociatesPackagesWithoutGuessingVersionRanges(t *testing.T) {
 func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 	for summary, want := range map[string]string{
 		"media-fonts/font-bh-100dpi: vulnerability":                     "media-fonts/font-bh-100dpi",
-		"dev-db/mysql-8.0.x: vulnerability":                             "dev-db/mysql-8.0.x",
 		"<media-fonts/font-bh-100dpi-1.0-r2: issue":                     "media-fonts/font-bh-100dpi",
 		"<dev-libs/openssl-{3.5.10,4.1.1}: issue":                       "dev-libs/openssl",
 		"sys-libs/zlib: out-of-bounds read/write":                       "sys-libs/zlib",
@@ -335,6 +334,10 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/openssl: also affects: OpenSSL":                       "dev-libs/openssl",
 		"dev-libs/openssl: OpenSSL's and OpenSSL's parsers":             "dev-libs/openssl",
 		"dev-libs/openssl: \u201cOpenSSL\u201d and \u201cOpenSSL\u201d": "dev-libs/openssl",
+		"dev-libs/openssl along with openssl: issue":                    "dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL along with OpenSSL":                  "dev-libs/openssl",
+		"dev-libs/openssl: also affects:OpenSSL":                        "dev-libs/openssl",
+		"sys-libs/zlib:\u00a0affects\u00a0zlib":                         "sys-libs/zlib",
 		"net-analyzer/tcpdump: TCPDump {ISIS|RSVP} decoding issue":      "net-analyzer/tcpdump",
 	} {
 		got, ok := summaryPackage(summary)
@@ -474,6 +477,18 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl: OpenSSL's and LibreSSL's parsers",
 		"dev-libs/openssl: \u201cOpenSSL\u201d and \u201cLibreSSL\u201d",
 		"dev-libs/openssl: OpenSSL\u2019s and LibreSSL\u2019s parsers",
+		"dev-db/mysql-8.0.x: vulnerability",
+		"dev-libs/openssl: OpenSSL along with LibreSSL",
+		"dev-libs/openssl: LibreSSL along with OpenSSL",
+		"dev-libs/openssl along with libressl: issue",
+		"dev-libs/openssl: OpenSSL versions before 3.0 and LibreSSL",
+		"dev-libs/openssl: OpenSSL versions to 3.0 and LibreSSL",
+		"dev-libs/openssl: OpenSSL version through 3.0 and LibreSSL",
+		"dev-libs/openssl: OpenSSL prior to 3.0 and LibreSSL",
+		"dev-libs/openssl: OpenSSL earlier than 3.0 and LibreSSL",
+		"dev-libs/openssl: also affects:libressl",
+		"dev-libs/openssl: LibreSSL and\u00a0OpenSSL",
+		"dev-libs/openssl: https://example.org/\u00a0dev-libs/libressl",
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)
@@ -523,6 +538,24 @@ func TestMatchReconcilesSamePackageDuplicateAliases(t *testing.T) {
 	slices.Sort(references)
 	if strings.Join(references, ",") != "123,124,125,126" {
 		t.Errorf("lost supporting reports: %v", references)
+	}
+}
+
+func BenchmarkMatchUninstalledDuplicateChain(b *testing.B) {
+	for _, count := range []int{16, 128} {
+		b.Run(strconv.Itoa(count), func(b *testing.B) {
+			bugs := make([]Bug, count)
+			for index := range bugs {
+				bugs[index] = testBug(index+1, "dev-libs/openssl: duplicate")
+				if index > 0 {
+					bugs[index].DuplicateOf = &bugs[index-1].ID
+				}
+			}
+			snapshot := testSnapshot(bugs...)
+			for b.Loop() {
+				snapshot.Match(nil)
+			}
+		})
 	}
 }
 
