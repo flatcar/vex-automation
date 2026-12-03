@@ -329,6 +329,12 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/openssl as well as dev-libs/openssl: issue":           "dev-libs/openssl",
 		"dev-libs/openssl AS WELL AS openssl-1.2: issue":                "dev-libs/openssl",
 		"dev-libs/openssl: OpenSSL 1 as well as 2 and dev-libs/openssl": "dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL; OpenSSL":                            "dev-libs/openssl",
+		"dev-libs/openssl;openssl: issue":                               "dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL 1.2;1.3 and dev-libs/openssl":        "dev-libs/openssl",
+		"dev-libs/openssl: also affects: OpenSSL":                       "dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL's and OpenSSL's parsers":             "dev-libs/openssl",
+		"dev-libs/openssl: \u201cOpenSSL\u201d and \u201cOpenSSL\u201d": "dev-libs/openssl",
 		"net-analyzer/tcpdump: TCPDump {ISIS|RSVP} decoding issue":      "net-analyzer/tcpdump",
 	} {
 		got, ok := summaryPackage(summary)
@@ -455,6 +461,19 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl as well as dev-libs/libressl: issue",
 		"dev-libs/openssl as well as: issue",
 		"dev-libs/openssl: LibreSSL 1.2 as well as 1.3 and dev-libs/openssl",
+		"dev-libs/openssl: affects openssl; LibreSSL",
+		"dev-libs/openssl: LibreSSL; OpenSSL",
+		"dev-libs/openssl;libressl: issue",
+		"dev-libs/openssl: OpenSSL 1.2; LibreSSL",
+		"dev-libs/openssl: LibreSSL 1.2;1.3 and dev-libs/openssl",
+		"dev-libs/openssl: affects OpenSSL versions:1.2 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL versions v 3.0 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL -{1.2,1.3} and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL (all versions) and LibreSSL",
+		"dev-libs/openssl: also affects: LibreSSL",
+		"dev-libs/openssl: OpenSSL's and LibreSSL's parsers",
+		"dev-libs/openssl: \u201cOpenSSL\u201d and \u201cLibreSSL\u201d",
+		"dev-libs/openssl: OpenSSL\u2019s and LibreSSL\u2019s parsers",
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)

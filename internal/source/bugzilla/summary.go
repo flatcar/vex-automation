@@ -12,7 +12,7 @@ import (
 // Known Gentoo category families keep slash-separated prose out of package matches.
 const categoryPattern = `(?:(?:acct|app|cross|dev|games|gnome|gnustep|gui|kde|llvm|lxde|lxqt|mail|mate|media|net|perl|sci|sec|sys|www|x11|xfce)-[a-z0-9+_.-]+|virtual)`
 
-const packageSeparators = `,/&+|`
+const packageSeparators = `,;/&+|`
 
 var (
 	qualifiedPackageName = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
@@ -25,12 +25,14 @@ var (
 	slotSuffix           = regexp.MustCompile(`^:(?:[=*]|[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?)`)
 	versionLike          = regexp.MustCompile(`^[<>=~]*[0-9]`)
 	versionIntroducer    = regexp.MustCompile(`(?i)^(?:` +
-		`versions?:?\s+(?:up\s+to\s+)?[<>=~]*\s*v?[0-9]|` +
+		`versions?(?::\s*|\s+)(?:up\s+to\s+)?[<>=~]*\s*v?\s*[0-9]|` +
 		`(?:before|up\s+to|to|through)\s+(?:versions?\s+)?[<>=~]*\s*v?\s*[0-9]|` +
 		`[-\x{2013}\x{2014}]\s*[<>=~]*\s*v?\s*[0-9]|` +
-		`[<>=~]*\s*v\s*[0-9]|\{\s*[0-9])`)
-	affectedPackage = regexp.MustCompile(`(?i)\baffects\s+(\S+)`)
-	summaryWrappers = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ")
+		`[<>=~]*\s*v\s*[0-9]|-?\{\s*[0-9]|all\s+versions?\b)`)
+	affectedPackage   = regexp.MustCompile(`(?i)\baffects:?\s+(\S+)`)
+	packagePossessive = regexp.MustCompile(`(?i)['\x{2019}]s\b`)
+	summaryWrappers   = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ",
+		"\u2018", " ", "\u2019", " ", "\u201c", " ", "\u201d", " ")
 )
 
 func summaryPackage(summary string) (string, bool) {
@@ -43,6 +45,7 @@ func summaryPackage(summary string) (string, bool) {
 		return "", false
 	}
 	summary = summaryURL.ReplaceAllString(summary, "")
+	summary = packagePossessive.ReplaceAllString(summary, "")
 	summary = summaryWrappers.Replace(summary)
 	for _, reference := range affectedPackage.FindAllStringSubmatch(summary, -1) {
 		fields := packageListFields(reference[1])
@@ -96,7 +99,7 @@ func packagePrefix(prefix string) (string, bool) {
 	}
 	token := fields[0]
 	if len(fields) > 1 {
-		token = strings.TrimSuffix(token, ",")
+		token = strings.TrimRight(token, ",;")
 	}
 	name, ok := parsePackageToken(token)
 	withoutSlot, _, _ := strings.Cut(token, ":")
@@ -109,11 +112,11 @@ func packagePrefix(prefix string) (string, bool) {
 
 func prefixReferencesSamePackage(fields []string, name string) bool {
 	for index, field := range fields {
-		if strings.HasSuffix(field, ",") {
+		if strings.HasSuffix(field, ",") || strings.HasSuffix(field, ";") {
 			if index+1 == len(fields) {
 				return false
 			}
-			field = strings.TrimSuffix(field, ",")
+			field = field[:len(field)-1]
 		}
 		field = versionRemainder(strings.Trim(field, "()"))
 		if field == "" {
@@ -126,7 +129,7 @@ func prefixReferencesSamePackage(fields []string, name string) bool {
 			}
 			next = fields[index+1]
 		}
-		token := strings.TrimLeft(strings.Trim(next, "(),"), "<>=~")
+		token := strings.TrimLeft(strings.Trim(next, "(),;"), "<>=~")
 		if !isSamePackageReference(token, name) {
 			return false
 		}
@@ -147,7 +150,7 @@ func continuesWithSamePackage(suffix, name string) bool {
 			}
 			token := fields[0]
 			if versionLike.MatchString(token) {
-				token = strings.TrimRight(token, ".:;")
+				token = strings.TrimRight(token, ".:")
 			}
 			fields[0] = versionRemainder(token)
 			if fields[0] != "" {
@@ -224,7 +227,7 @@ func packageListFields(text string) []string {
 			inBraces = false
 		}
 		spaced.WriteRune(character)
-		if character == ',' && !inBraces {
+		if (character == ',' || character == ';') && !inBraces {
 			spaced.WriteByte(' ')
 		}
 	}
