@@ -55,7 +55,7 @@ following a qualified reference, or the prefix package's bare name, must continu
 with that same package. Preceding list items must also name that package, and bare
 names are compared case-insensitively. Bare-name brace expansions such as
 `zlib{,-ng}` remain ambiguous; version lists such as `zlib-{1.2,1.3}` remain valid.
-Connectors include case-insensitive `and`, `or`, `and/or`
+Connectors include case-insensitive `and`, `or`, `and/or`, `as well as`
 and `, / & + |`; parentheses and intervening versions do not hide a list.
 Compact comma lists preserve brace-delimited versions. Unsupported version-like
 tokens remain unresolved. Slot/subslot suffixes such as `:0/3` do not affect package
@@ -64,7 +64,7 @@ Brackets, quotes and backticks do not hide list items. Bare slot operators
 (`:=`, `:*`) and comparison operators preserve list checks; wildcard tails and
 version introducers such as `versions 1.2`, `>=v1.2` or `up to 1.2` remain
 unresolved, including detached braces, `before` and numeric ranges, and after a
-consumed comparison operator. The explicit `also affects` cue must name the same
+consumed comparison operator. The explicit `affects` cue must name the same
 package, even when the prefix package is not repeated elsewhere.
 Thus `sys-libs/zlib: out-of-bounds read/write` is accepted, but
 `dev-libs/openssl: affects openssl-1.2 and libressl` is unresolved.

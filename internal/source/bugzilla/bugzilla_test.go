@@ -324,6 +324,8 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"sys-libs/zlib: see `https://example.org/dev-libs/openssl`":     "sys-libs/zlib",
 		"dev-libs/openssl: OpenSSL up to date":                          "dev-libs/openssl",
 		"dev-libs/openssl: also affects OpenSSL":                        "dev-libs/openssl",
+		"dev-libs/openssl: affects OpenSSL as well as OpenSSL":          "dev-libs/openssl",
+		"dev-libs/openssl: OpenSSL 1.2 as well as dev-libs/openssl":     "dev-libs/openssl",
 		"net-analyzer/tcpdump: TCPDump {ISIS|RSVP} decoding issue":      "net-analyzer/tcpdump",
 	} {
 		got, ok := summaryPackage(summary)
@@ -439,6 +441,14 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl: affects OpenSSL 1.2 to 1.3 and LibreSSL",
 		"dev-libs/openssl: affects OpenSSL 1.2 through 1.3 and LibreSSL",
 		"dev-libs/openssl: also affects libressl",
+		"dev-libs/openssl: affects OpenSSL as well as LibreSSL",
+		"dev-libs/openssl: LibreSSL as well as OpenSSL",
+		"dev-libs/openssl: affects OpenSSL before version 3.0 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL 1.2 -1.3 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL 1.2 \u20131.3 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL 1.2 \u20141.3 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL >= v 3.0 and LibreSSL",
+		"dev-libs/openssl: affects LibreSSL",
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)

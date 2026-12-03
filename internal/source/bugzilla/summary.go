@@ -17,18 +17,19 @@ const packageSeparators = `,/&+|`
 var (
 	qualifiedPackageName = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
 	qualifiedMention     = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
-	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b)\s*(\S+)`)
-	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or)\b)[()\s]*$`)
+	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b|as\s+well\s+as\b)\s*(\S+)`)
+	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or|as\s+well\s+as)\b)[()\s]*$`)
 	summaryURL           = regexp.MustCompile("(?i)https?://[^\\s)\\]}>\"'`]+")
 	summaryDelimiter     = regexp.MustCompile(`:(?:\s|$)`)
 	slotSuffix           = regexp.MustCompile(`^:(?:[=*]|[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?)`)
 	versionLike          = regexp.MustCompile(`^[<>=~]*[0-9]`)
 	versionIntroducer    = regexp.MustCompile(`(?i)^(?:` +
 		`versions?:?\s+(?:up\s+to\s+)?[<>=~]*\s*v?[0-9]|` +
-		`(?:before|up\s+to|to|through|-)\s+[<>=~]*\s*v?[0-9]|` +
-		`[<>=~]*\s*v[0-9]|\{\s*[0-9])`)
-	additionalPackage = regexp.MustCompile(`(?i)\balso\s+affects\s+(\S+)`)
-	summaryWrappers   = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ")
+		`(?:before|up\s+to|to|through)\s+(?:versions?\s+)?[<>=~]*\s*v?\s*[0-9]|` +
+		`[-\x{2013}\x{2014}]\s*[<>=~]*\s*v?\s*[0-9]|` +
+		`[<>=~]*\s*v\s*[0-9]|\{\s*[0-9])`)
+	affectedPackage = regexp.MustCompile(`(?i)\baffects\s+(\S+)`)
+	summaryWrappers = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ")
 )
 
 func summaryPackage(summary string) (string, bool) {
@@ -42,8 +43,12 @@ func summaryPackage(summary string) (string, bool) {
 	}
 	summary = summaryURL.ReplaceAllString(summary, "")
 	summary = summaryWrappers.Replace(summary)
-	for _, reference := range additionalPackage.FindAllStringSubmatch(summary, -1) {
-		token := strings.TrimLeft(strings.Trim(reference[1], "().,;:"), "<>=~")
+	for _, reference := range affectedPackage.FindAllStringSubmatch(summary, -1) {
+		fields := packageListFields(reference[1])
+		if len(fields) == 0 {
+			return "", false
+		}
+		token := strings.TrimLeft(strings.Trim(fields[0], "().,;:"), "<>=~")
 		if !isSamePackageReference(token, name) {
 			return "", false
 		}
