@@ -18,6 +18,7 @@ var (
 	qualifiedPackageName = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
 	qualifiedMention     = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
 	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b)\s*(\S+)`)
+	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or)\b)[()\s]*$`)
 	summaryURL           = regexp.MustCompile(`https?://\S+`)
 )
 
@@ -31,14 +32,21 @@ func summaryPackage(summary string) (string, bool) {
 	mentions := qualifiedMention.FindAllStringIndex(summary, -1)
 	for _, mention := range mentions {
 		token := strings.TrimRight(summary[mention[0]:mention[1]], ".")
-		if !isSamePackage(token, name) || !continuesWithSamePackage(summary[mention[1]:], name) {
+		if !isSamePackage(token, name) || !precededBySamePackage(summary[:mention[0]], name) ||
+			!continuesWithSamePackage(summary[mention[1]:], name) {
 			return "", false
 		}
 	}
 	_, baseName, _ := strings.Cut(name, "/")
-	unqualifiedMention := regexp.MustCompile(`\b` + regexp.QuoteMeta(baseName) + `(?:-\{[^}]*\}|-[0-9][a-zA-Z0-9_.-]*)?`)
-	for _, mention := range unqualifiedMention.FindAllStringIndex(summary, -1) {
-		if !continuesWithSamePackage(summary[mention[1]:], name) {
+	unqualifiedMention := regexp.MustCompile(`(?i)\b(` + regexp.QuoteMeta(baseName) + `(?:-\{[^}]*\}|-[0-9][a-zA-Z0-9_.-]*)?)(?:$|[^a-zA-Z0-9_.-])`)
+	for _, mention := range unqualifiedMention.FindAllStringSubmatchIndex(summary, -1) {
+		start, end := mention[2], mention[3]
+		suffix := summary[end:]
+		if strings.HasPrefix(suffix, "{") || !continuesWithSamePackage(suffix, name) {
+			return "", false
+		}
+		// Qualified mentions already include their category in the preceding check.
+		if start > 0 && summary[start-1] != '/' && !precededBySamePackage(summary[:start], name) {
 			return "", false
 		}
 	}
@@ -81,26 +89,62 @@ func prefixReferencesSamePackage(fields []string, name string) bool {
 }
 
 func continuesWithSamePackage(suffix, name string) bool {
-	fields := strings.FieldsFunc(suffix, func(character rune) bool {
-		return unicode.IsSpace(character) || character == '(' || character == ')'
-	})
-	for len(fields) > 0 {
-		fields[0] = versionRemainder(fields[0])
-		if fields[0] != "" {
-			break
+	for {
+		fields := packageListFields(suffix)
+		for len(fields) > 0 {
+			fields[0] = versionRemainder(fields[0])
+			if fields[0] != "" {
+				break
+			}
+			fields = fields[1:]
 		}
-		fields = fields[1:]
+		remainder := strings.Join(fields, " ")
+		next := packageContinuation.FindStringSubmatch(remainder)
+		if next == nil {
+			return true
+		}
+		token := strings.TrimLeft(strings.Trim(next[1], "().,;:"), "<>=~")
+		if isGentooVersion(token) {
+			suffix = versionRemainder(next[1]) + remainder[len(next[0]):]
+			continue
+		}
+		return isSamePackageReference(token, name)
 	}
-	next := packageContinuation.FindStringSubmatch(strings.Join(fields, " "))
-	if next == nil {
+}
+
+func precededBySamePackage(prefix, name string) bool {
+	fields := packageListFields(prefix)
+	if len(fields) > 0 && isSamePackageReference(fields[len(fields)-1], name) {
 		return true
 	}
-	token := strings.TrimLeft(strings.Trim(next[1], "().,;:"), "<>=~")
-	if !strings.Contains(token, "/") {
-		category, _, _ := strings.Cut(name, "/")
-		token = category + "/" + token
+	connector := precedingConnector.FindStringIndex(prefix)
+	if connector == nil {
+		return true
 	}
-	return isSamePackage(token, name)
+	fields = packageListFields(prefix[:connector[0]])
+	for len(fields) > 0 && versionRemainder(fields[len(fields)-1]) == "" {
+		fields = fields[:len(fields)-1]
+	}
+	if len(fields) == 0 {
+		return false
+	}
+	token := strings.TrimLeft(strings.Trim(fields[len(fields)-1], "().,;:"), "<>=~")
+	return isSamePackageReference(token, name)
+}
+
+func packageListFields(text string) []string {
+	return strings.FieldsFunc(text, func(character rune) bool {
+		return unicode.IsSpace(character) || character == '(' || character == ')'
+	})
+}
+
+func isSamePackageReference(token, name string) bool {
+	if strings.Contains(token, "/") {
+		return isSamePackage(token, name)
+	}
+	category, _, _ := strings.Cut(name, "/")
+	other, ok := parsePackageToken(category + "/" + token)
+	return ok && strings.EqualFold(other, name)
 }
 
 func isSamePackage(token, name string) bool {
