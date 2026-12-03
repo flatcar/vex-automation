@@ -122,7 +122,7 @@ func precededBySamePackage(prefix, name string) bool {
 		return true
 	}
 	fields = packageListFields(prefix[:connector[0]])
-	for len(fields) > 0 && versionRemainder(fields[len(fields)-1]) == "" {
+	for len(fields) > 0 && versionRemainder(strings.TrimRight(fields[len(fields)-1], packageSeparators)) == "" {
 		fields = fields[:len(fields)-1]
 	}
 	if len(fields) == 0 {
