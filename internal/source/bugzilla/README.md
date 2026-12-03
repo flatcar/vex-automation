@@ -1,79 +1,67 @@
 # bugzilla
 
-Public Gentoo security reports often precede a GLSA or never receive one.
-This source associates those reports with exact ebuild packages in a release
-SBOM. It does not interpret prose as affected/fixed ranges.
+Public Gentoo security reports can precede a GLSA or never receive one. This
+package associates them with shipped ebuilds, but never infers affected or fixed
+versions from report text, bug status or resolution.
 
-`sync-bugzilla` saves all public `Gentoo Security` / `Vulnerabilities` bugs,
-including resolved reports, with their public comments. Search advances by
-ascending bug ID rather than shifting result offsets;
-comments are fetched in batches of 50 with four requests in flight. Failed
-requests, missing response fields and Bugzilla API faults fail the sync. Only a
-complete, validated snapshot replaces the previous file. A snapshot is a captured
-public view, not an atomic upstream database export.
-REST responses and local snapshots reject missing or null aliases and comment
-text, count or privacy flags. Explicit empty arrays/text, zero counts and false
-privacy flags are valid. Reports require a nonempty status and explicit resolution,
-URL, `see_also` and duplicate-target fields; their empty or null values remain valid.
-Saving creates missing parent directories, preserves
-existing file permissions and rejects snapshots above the reader's 512 MiB limit
-before replacement. New snapshots are readable only by their owner.
+| File | Responsibility |
+|---|---|
+| `client.go` | Fetch public reports and comments through the REST API |
+| `snapshot.go` | Decode, validate, load and atomically save complete snapshots |
+| `summary.go` | Resolve a summary to one unambiguous package identity |
+| `match.go` | Match installed packages, reconcile duplicate CVE aliases and emit candidates |
 
-`generate` and `diff` opt in with `--bugzilla-file`. Loading is offline and both
-diff sides use the same snapshot. Output `tooling` records its source, fetch time,
-SHA-256 and count of reports whose package names could not be resolved. The full
-reports remain in the snapshot rather than filling output metadata with IDs.
-Without the flag, Bugzilla is disabled, explicitly recorded in `tooling`.
+## Snapshot lifecycle
 
-Matching accepts one unambiguous `category/package` summary prefix, optionally
-with a complete Gentoo version or version list. Portage's existing parser
-recognises version syntax; it does not establish applicability. Package-name
-brace expansions and multiple-package reports stay unresolved. Direct CVE aliases
-produce separate findings; a report without one uses `GENTOO-BUG-<id>`.
-An alias-free duplicate can reuse CVE aliases from an explicitly linked report
-in the same snapshot only when each report in the link chain unambiguously
-names the same package. Existing CVE aliases are preserved. Missing, cyclic or
-different/unclear-package targets retain the namespaced fallback; duplicate
-links never establish applicability or a fixed verdict. Each report retains its
-own supporting reference.
-Before the summary's colon, only recognized version/operator tokens, package
-connectors and repeated references to the same qualified package are accepted.
-Other prefix words stay unresolved rather than silently narrowing package scope.
-The prefix and additional-package scan use the same known Gentoo category
-families. Unsupported prefixes stay unresolved. URL paths and slash-separated
-vulnerability/CVE prose are not additional packages; brace-led package lists are.
-Category matches start at word boundaries, not within prose words.
-Repeated references to the same package are not ambiguous. Abbreviated package
-lists such as `dev-libs/openssl and libressl` stay unresolved.
-This includes connectors after version text and split/unsupported brace lists.
-Connectors are case-insensitive, may be parenthesized and may follow a version's
-comma, slash, ampersand, plus or pipe without intervening whitespace. Package brace
-expansions remain ambiguous even when they contain whitespace after the colon.
-An explicit connector immediately after a qualified package mention must lead
-to the same qualified package, including after the colon and across parentheses.
-Recognized version/operator tokens between the mention and connector do not hide
-that package-list check; prefix and suffix checks share the same version parser.
-Abbreviated names stay unresolved; ordinary vulnerability prose without that
-list pattern does not.
-Version-attached package connectors in the first token also stay unresolved.
-An operator-led package token must contain a recognized version suffix;
-unsupported versions such as `<dev-db/mysql-8.0.x` stay unresolved rather than
-silently becoming a different package name.
-A version separated from a trailing package hyphen stays unresolved, not a
-different package; only complete, whitespace-free version suffixes are accepted.
+`sync-bugzilla` captures all public `Gentoo Security` / `Vulnerabilities` bugs,
+including resolved reports. Search advances by ascending ID; comments use batches
+of 50 with four requests in flight. Existing retryablehttp and errgroup
+dependencies provide retries, cancellation and bounded concurrency. A snapshot
+captures a public view, not an atomic upstream database export.
 
-Every match is an `under_investigation` candidate, regardless of bug resolution
-or installed version. `vuln.Resolve` attaches candidates to evaluated findings
-only for the same vulnerability and exact installed package, retaining references
-without weakening a GLSA-established fix. Uncovered candidates remain uncertain,
-so they cannot generate a security-fix changelog entry.
+REST responses and local snapshots require aliases and comment text, count and
+privacy fields. Missing or null values fail; explicit `[]`, `""`, `0` and `false`
+are valid. Reports also require a nonempty status and explicit resolution, URL,
+`see_also` and duplicate-target fields, whose empty or null values are valid.
+Failed requests, API faults or incomplete data fail the sync.
 
-The existing `hashicorp/go-retryablehttp` dependency handles retries and
-cancellation; `errgroup` limits comment-fetch concurrency, and the standard
-library handles JSON, URLs and files. A dedicated Bugzilla REST client was
-evaluated, but its `GetBug`/`GetComments` APIs have no context parameter and would
-not remove our pagination, completeness or snapshot logic.
+Only a complete, validated snapshot replaces the previous file. Saving creates
+parent directories, preserves existing permissions and enforces the reader's
+512 MiB limit. New files are owner-readable/writable only.
 
-Snapshots contain public upstream text. Nothing executes it, calls an LLM,
-follows arbitrary advisory links or writes to Bugzilla/GitHub. There is no
-incremental sync, automatic version inference or maintainer-decision import.
+`generate` and `diff` opt in with `--bugzilla-file`; loading is offline and both
+diff sides use the same snapshot. Output `tooling` records the source, fetch
+time, SHA-256 and unresolved-report count, or explicitly records that Bugzilla
+is disabled. Full reports remain in the snapshot.
+
+## Package identity, not applicability
+
+The parser first validates the prefix before the colon, then checks the summary
+for conflicting package references. It accepts known Gentoo category families
+and complete, whitespace-free version suffixes or brace-delimited version lists,
+using the existing Portage parser. A leading operator requires a recognized
+version. Unknown prefix words, split versions, package-name brace expansions and
+multi-package reports stay unresolved.
+
+HTTP(S) URLs are excluded from the additional-reference scan. Qualified package
+references start at word boundaries, so slash-separated vulnerability/CVE prose
+is not a package. Repeated references to the same package are allowed. A list
+following a qualified reference, or the prefix package's bare name, must continue
+with that same package. Connectors include case-insensitive `and`, `or`, `and/or`
+and `, / & + |`; parentheses and intervening versions do not hide a list.
+Thus `sys-libs/zlib: out-of-bounds read/write` is accepted, but
+`dev-libs/openssl: affects openssl-1.2 and libressl` is unresolved.
+
+Each CVE alias produces a separate candidate; reports without one use
+`GENTOO-BUG-<id>`. An alias-free duplicate can reuse CVEs from its linked report
+only through a same-package chain in this snapshot. Missing, cyclic or ambiguous
+targets retain the fallback. Each report keeps its own reference.
+
+Every match is an `under_investigation` candidate. `vuln.Resolve` attaches it to
+evaluated findings only for the same vulnerability and exact installed package,
+retaining references without weakening a GLSA verdict. Uncovered candidates
+remain uncertain and cannot create security-fix changelog entries.
+
+Snapshots contain public text. Nothing executes it, calls an LLM, follows
+advisory links or writes to Bugzilla/GitHub. Incremental sync, version inference
+and maintainer-decision import remain out of scope.

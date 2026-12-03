@@ -1,0 +1,152 @@
+package bugzilla
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/flatcar/vex-automation/internal/portage"
+)
+
+// Known Gentoo category families keep slash-separated prose out of package matches.
+const categoryPattern = `(?:(?:acct|app|cross|dev|games|gnome|gnustep|gui|kde|llvm|lxde|lxqt|mail|mate|media|net|perl|sci|sec|sys|www|x11|xfce)-[a-z0-9+_.-]+|virtual)`
+
+const packageSeparators = `,/&+|`
+
+var (
+	qualifiedPackageName = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_.-]*$`)
+	qualifiedMention     = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
+	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b)\s*(\S+)`)
+	summaryURL           = regexp.MustCompile(`https?://\S+`)
+)
+
+func summaryPackage(summary string) (string, bool) {
+	prefix, _, _ := strings.Cut(summary, ":")
+	name, ok := packagePrefix(strings.TrimSpace(prefix))
+	if !ok {
+		return "", false
+	}
+	summary = summaryURL.ReplaceAllString(summary, "")
+	mentions := qualifiedMention.FindAllStringIndex(summary, -1)
+	for _, mention := range mentions {
+		token := strings.TrimRight(summary[mention[0]:mention[1]], ".")
+		if !isSamePackage(token, name) || !continuesWithSamePackage(summary[mention[1]:], name) {
+			return "", false
+		}
+	}
+	_, baseName, _ := strings.Cut(name, "/")
+	unqualifiedMention := regexp.MustCompile(`\b` + regexp.QuoteMeta(baseName) + `(?:-\{[^}]*\}|-[0-9][a-zA-Z0-9_.-]*)?`)
+	for _, mention := range unqualifiedMention.FindAllStringIndex(summary, -1) {
+		if !continuesWithSamePackage(summary[mention[1]:], name) {
+			return "", false
+		}
+	}
+	return name, len(mentions) > 0
+}
+
+func packagePrefix(prefix string) (string, bool) {
+	withoutOperator := strings.TrimLeft(prefix, "<>=~")
+	fields := strings.Fields(withoutOperator)
+	if len(fields) == 0 || (len(fields) > 1 && strings.HasSuffix(fields[0], "-")) {
+		return "", false
+	}
+	name, ok := parsePackageToken(fields[0])
+	// A leading operator must qualify a recognized version, not an arbitrary name.
+	if !ok || (prefix != withoutOperator && name == fields[0]) || !prefixReferencesSamePackage(fields[1:], name) {
+		return "", false
+	}
+	return name, true
+}
+
+func prefixReferencesSamePackage(fields []string, name string) bool {
+	for index, field := range fields {
+		field = versionRemainder(strings.Trim(field, "()"))
+		if field == "" {
+			continue
+		}
+		next := strings.TrimLeft(field, packageSeparators)
+		if slices.Contains([]string{"and", "or", "and/or"}, strings.ToLower(field)) || next == "" {
+			if index+1 >= len(fields) {
+				return false
+			}
+			next = fields[index+1]
+		}
+		token := strings.TrimLeft(strings.Trim(next, "()"), "<>=~")
+		if !isSamePackage(token, name) {
+			return false
+		}
+	}
+	return true
+}
+
+func continuesWithSamePackage(suffix, name string) bool {
+	fields := strings.FieldsFunc(suffix, func(character rune) bool {
+		return unicode.IsSpace(character) || character == '(' || character == ')'
+	})
+	for len(fields) > 0 {
+		fields[0] = versionRemainder(fields[0])
+		if fields[0] != "" {
+			break
+		}
+		fields = fields[1:]
+	}
+	next := packageContinuation.FindStringSubmatch(strings.Join(fields, " "))
+	if next == nil {
+		return true
+	}
+	token := strings.TrimLeft(strings.Trim(next[1], "().,;:"), "<>=~")
+	if !strings.Contains(token, "/") {
+		category, _, _ := strings.Cut(name, "/")
+		token = category + "/" + token
+	}
+	return isSamePackage(token, name)
+}
+
+func isSamePackage(token, name string) bool {
+	other, ok := parsePackageToken(token)
+	return ok && other == name
+}
+
+func parsePackageToken(token string) (string, bool) {
+	if name, versions, found := strings.Cut(token, "-{"); found {
+		if !strings.HasSuffix(versions, "}") {
+			return "", false
+		}
+		for _, version := range strings.Split(strings.TrimSuffix(versions, "}"), ",") {
+			if !isGentooVersion(version) {
+				return "", false
+			}
+		}
+		return name, qualifiedPackageName.MatchString(name)
+	}
+	for index := range token {
+		if token[index] != '-' {
+			continue
+		}
+		suffix := token[index+1:]
+		if isGentooVersion(suffix) {
+			return token[:index], qualifiedPackageName.MatchString(token[:index])
+		}
+		if separator := strings.IndexAny(suffix, packageSeparators); separator >= 0 && isGentooVersion(suffix[:separator]) {
+			return "", false
+		}
+	}
+	return token, qualifiedPackageName.MatchString(token)
+}
+
+func versionRemainder(token string) string {
+	version := strings.TrimLeft(token, "<>=~")
+	if version == "" || isGentooVersion(version) {
+		return ""
+	}
+	if separator := strings.IndexAny(version, packageSeparators); separator >= 0 && isGentooVersion(version[:separator]) {
+		return version[separator:]
+	}
+	return token
+}
+
+func isGentooVersion(version string) bool {
+	_, err := portage.Compare(version, version)
+	return err == nil
+}
