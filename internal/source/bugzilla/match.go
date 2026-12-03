@@ -101,8 +101,14 @@ func singlePackagePrefix(fields []string, name string) bool {
 				next = field[separator+1:]
 			}
 		}
-		if next == field && !wordConnector && !strings.ContainsAny(field, "{}") {
-			continue
+		if next == field && !wordConnector {
+			version := strings.TrimLeft(field, "<>=~")
+			if version == "" {
+				continue
+			}
+			if _, err := portage.Compare(version, version); err == nil {
+				continue
+			}
 		}
 		if wordConnector || next == "" {
 			if i+1 >= len(fields) {

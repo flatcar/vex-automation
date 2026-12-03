@@ -53,6 +53,11 @@ func TestBuildCitesEvaluatedEvidenceWithCandidates(t *testing.T) {
 					t.Errorf("notes %q omit %q", notes, evidence)
 				}
 			}
+			if !strings.Contains(notes, "(fixed): Gentoo GLSA 202611-01") ||
+				!strings.Contains(notes, "(supporting reference): Gentoo Bugzilla 123") ||
+				strings.Contains(notes, "(fixed): Gentoo Bugzilla") {
+				t.Errorf("notes confuse evaluated and supporting evidence: %q", notes)
+			}
 		})
 	}
 }

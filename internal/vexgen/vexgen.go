@@ -143,7 +143,11 @@ func hasSupportingEvidence(findings []vuln.Finding) bool {
 func evidenceNotes(findings []vuln.Finding) string {
 	var notes []string
 	for _, finding := range findings {
-		for _, reference := range vuln.ReferencesOf(finding) {
+		for i, reference := range vuln.ReferencesOf(finding) {
+			label := string(finding.Status)
+			if i > 0 {
+				label = "supporting reference"
+			}
 			citation := strings.TrimSpace(reference.Source + " " + reference.RefID)
 			for _, source := range sourceLabels {
 				if reference.Source == source.source {
@@ -154,7 +158,7 @@ func evidenceNotes(findings []vuln.Finding) string {
 			if reference.Note != "" {
 				citation += ": " + reference.Note
 			}
-			notes = append(notes, fmt.Sprintf("%s (%s): %s", finding.Package.PURL, finding.Status, citation))
+			notes = append(notes, fmt.Sprintf("%s (%s): %s", finding.Package.PURL, label, citation))
 		}
 	}
 	return strings.Join(sortedUnique(notes), "; ")

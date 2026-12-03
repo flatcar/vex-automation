@@ -30,6 +30,9 @@ with a complete Gentoo version or version list. Portage's existing parser
 recognises version syntax; it does not establish applicability. Package-name
 brace expansions and multiple-package reports stay unresolved. Direct CVE aliases
 produce separate findings; a report without one uses `GENTOO-BUG-<id>`.
+Before the summary's colon, only recognized version/operator tokens, package
+connectors and repeated references to the same qualified package are accepted.
+Other prefix words stay unresolved rather than silently narrowing package scope.
 The prefix and additional-package scan use the same known Gentoo category
 families. Unsupported prefixes stay unresolved. URL paths and slash-separated
 vulnerability/CVE prose are not additional packages; brace-led package lists are.
