@@ -50,7 +50,7 @@ version. Unknown prefix words, split versions, package-name brace expansions and
 multi-package reports stay unresolved.
 
 HTTP(S) URLs are excluded up to whitespace or a closing delimiter, preserving
-adjacent package references. Qualified package
+adjacent package references, including after curly quotes. Qualified package
 references start at word boundaries, so slash-separated vulnerability/CVE prose
 is not a package. Repeated references to the same package are allowed. A list
 following a qualified reference, or the prefix package's bare name, must continue
@@ -61,13 +61,14 @@ Connectors include case-insensitive `and`, `or`, `and/or`, `as well as`, `along 
 and `, ; / & + |`; parentheses and intervening versions do not hide a list.
 Compact comma lists preserve brace-delimited versions. Unsupported version-like
 tokens remain unresolved. Slot/subslot suffixes such as `:0/3` do not affect package
-identity or hide a following list.
+identity or hide a following list. Detached slot tokens remain unresolved.
 Brackets, ASCII/curly quotes, possessives and backticks do not hide list items.
 Bare slot operators
 (`:=`, `:*`) and comparison operators preserve list checks; wildcard tails and
 version introducers such as `versions 1.2`, `>=v1.2` or `up to 1.2` remain
 unresolved, including detached braces, `before` and numeric ranges, and after a
-consumed comparison operator. `all versions` is also unsupported.
+consumed comparison operator. `all versions`, `onwards` and `older than`
+are also unsupported.
 The explicit `affects` cue, with an optional colon (no following space required),
 must name the same package, even when the prefix package is not repeated elsewhere.
 Thus `sys-libs/zlib: out-of-bounds read/write` is accepted, but
@@ -79,6 +80,8 @@ only through a same-package chain in this snapshot. Missing, cyclic or ambiguous
 targets retain the fallback. Each report keeps its own reference.
 Alias-chain resolution is skipped when the package has no installed matches;
 unresolved-summary diagnostics are still collected.
+Alias results, including missing/cyclic fallbacks, are reused within each match
+to avoid repeatedly parsing shared chain tails.
 
 Every match is an `under_investigation` candidate. `vuln.Resolve` attaches it to
 evaluated findings only for the same vulnerability and exact installed package,

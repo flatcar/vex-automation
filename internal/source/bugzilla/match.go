@@ -33,6 +33,7 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 	}
 	var findings []vuln.Finding
 	var unresolved []Unresolved
+	aliases := map[int][]string{}
 	for _, bug := range s.Bugs {
 		name, ok := summaryPackage(bug.Summary)
 		if !ok {
@@ -42,9 +43,7 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 		if len(installed[name]) == 0 {
 			continue
 		}
-		ids := reportCVEAliases(bug, name, reports)
-		slices.Sort(ids)
-		ids = slices.Compact(ids)
+		ids := reportCVEAliases(bug, name, reports, aliases)
 		if len(ids) == 0 {
 			ids = []string{"GENTOO-BUG-" + strconv.Itoa(bug.ID)}
 		}
@@ -63,18 +62,24 @@ func (s Snapshot) Match(packages []sbom.Package) ([]vuln.Finding, []Unresolved) 
 	return findings, unresolved
 }
 
-func reportCVEAliases(bug Bug, name string, reports map[int]Bug) []string {
+func reportCVEAliases(bug Bug, name string, reports map[int]Bug, aliases map[int][]string) []string {
 	seen := map[int]bool{}
+	var path []int
+	var ids []string
 	for !seen[bug.ID] {
+		if cached, exists := aliases[bug.ID]; exists {
+			ids = cached
+			break
+		}
 		seen[bug.ID] = true
-		var ids []string
+		path = append(path, bug.ID)
 		for _, alias := range bug.Alias {
 			if cveAlias.MatchString(alias) {
 				ids = append(ids, alias)
 			}
 		}
 		if len(ids) > 0 || bug.DuplicateOf == nil {
-			return ids
+			break
 		}
 		target, exists := reports[*bug.DuplicateOf]
 		if !exists {
@@ -85,5 +90,10 @@ func reportCVEAliases(bug Bug, name string, reports map[int]Bug) []string {
 		}
 		bug = target
 	}
-	return nil
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	for _, id := range path {
+		aliases[id] = ids
+	}
+	return ids
 }

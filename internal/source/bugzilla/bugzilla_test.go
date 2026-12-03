@@ -338,6 +338,7 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/openssl: OpenSSL along with OpenSSL":                  "dev-libs/openssl",
 		"dev-libs/openssl: also affects:OpenSSL":                        "dev-libs/openssl",
 		"sys-libs/zlib:\u00a0affects\u00a0zlib":                         "sys-libs/zlib",
+		"sys-libs/zlib: see \u201chttps://example.org/advisory\u201d":   "sys-libs/zlib",
 		"net-analyzer/tcpdump: TCPDump {ISIS|RSVP} decoding issue":      "net-analyzer/tcpdump",
 	} {
 		got, ok := summaryPackage(summary)
@@ -489,6 +490,14 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl: also affects:libressl",
 		"dev-libs/openssl: LibreSSL and\u00a0OpenSSL",
 		"dev-libs/openssl: https://example.org/\u00a0dev-libs/libressl",
+		"sys-libs/zlib: see \u201chttps://example.org/advisory\u201d,dev-libs/openssl",
+		"dev-libs/openssl: affects OpenSSL 1.2 onwards and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL older than 3.0 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL * and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL >= * and LibreSSL",
+		"dev-libs/openssl: affects [OpenSSL]:0/3 and LibreSSL",
+		"dev-libs/openssl: affects `OpenSSL`:0/3 and LibreSSL",
+		"dev-libs/openssl: affects (OpenSSL):= and LibreSSL",
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)
@@ -541,21 +550,27 @@ func TestMatchReconcilesSamePackageDuplicateAliases(t *testing.T) {
 	}
 }
 
-func BenchmarkMatchUninstalledDuplicateChain(b *testing.B) {
+func BenchmarkMatchDuplicateChain(b *testing.B) {
 	for _, count := range []int{16, 128} {
-		b.Run(strconv.Itoa(count), func(b *testing.B) {
-			bugs := make([]Bug, count)
-			for index := range bugs {
-				bugs[index] = testBug(index+1, "dev-libs/openssl: duplicate")
-				if index > 0 {
-					bugs[index].DuplicateOf = &bugs[index-1].ID
+		for _, installed := range []bool{false, true} {
+			b.Run(fmt.Sprintf("%d/installed=%t", count, installed), func(b *testing.B) {
+				bugs := make([]Bug, count)
+				for index := range bugs {
+					bugs[index] = testBug(index+1, "dev-libs/openssl: duplicate")
+					if index > 0 {
+						bugs[index].DuplicateOf = &bugs[index-1].ID
+					}
 				}
-			}
-			snapshot := testSnapshot(bugs...)
-			for b.Loop() {
-				snapshot.Match(nil)
-			}
-		})
+				snapshot := testSnapshot(bugs...)
+				var packages []sbom.Package
+				if installed {
+					packages = []sbom.Package{{Ecosystem: sbom.Ebuild, Category: "dev-libs", Name: "openssl"}}
+				}
+				for b.Loop() {
+					snapshot.Match(packages)
+				}
+			})
+		}
 	}
 }
 
