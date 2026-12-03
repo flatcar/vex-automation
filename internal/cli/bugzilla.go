@@ -64,6 +64,9 @@ func (o *sharedOptions) loadBugzilla() (*bugzillaInput, error) {
 	if len(unresolved) > 0 {
 		slog.Warn("Bugzilla reports with unresolved package identities; full reports remain in the snapshot", "reports", len(unresolved))
 	}
+	for _, report := range unresolved {
+		slog.Info("Bugzilla report has unresolved package identity", "bug_id", report.BugID, "reason", report.Reason)
+	}
 	return input, nil
 }
 

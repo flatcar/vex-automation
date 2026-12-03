@@ -23,8 +23,12 @@ var (
 	summaryDelimiter     = regexp.MustCompile(`:(?:\s|$)`)
 	slotSuffix           = regexp.MustCompile(`^:(?:[=*]|[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?)`)
 	versionLike          = regexp.MustCompile(`^[<>=~]*[0-9]`)
-	versionIntroducer    = regexp.MustCompile(`(?i)^(?:(?:versions?|up\s+to)\s+[<>=~]*\s*v?[0-9]|[<>=~]*\s*v[0-9])`)
-	summaryWrappers      = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ")
+	versionIntroducer    = regexp.MustCompile(`(?i)^(?:` +
+		`versions?:?\s+(?:up\s+to\s+)?[<>=~]*\s*v?[0-9]|` +
+		`(?:before|up\s+to|to|through|-)\s+[<>=~]*\s*v?[0-9]|` +
+		`[<>=~]*\s*v[0-9]|\{\s*[0-9])`)
+	additionalPackage = regexp.MustCompile(`(?i)\balso\s+affects\s+(\S+)`)
+	summaryWrappers   = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ")
 )
 
 func summaryPackage(summary string) (string, bool) {
@@ -38,6 +42,12 @@ func summaryPackage(summary string) (string, bool) {
 	}
 	summary = summaryURL.ReplaceAllString(summary, "")
 	summary = summaryWrappers.Replace(summary)
+	for _, reference := range additionalPackage.FindAllStringSubmatch(summary, -1) {
+		token := strings.TrimLeft(strings.Trim(reference[1], "().,;:"), "<>=~")
+		if !isSamePackageReference(token, name) {
+			return "", false
+		}
+	}
 	mentions := qualifiedMention.FindAllStringIndex(summary, -1)
 	for _, mention := range mentions {
 		token := strings.TrimRight(summary[mention[0]:mention[1]], ".")

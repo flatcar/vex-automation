@@ -3,6 +3,8 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -101,6 +103,40 @@ func TestBugzillaSnapshotValidationWithOSVDisabled(t *testing.T) {
 		cmd.SetArgs(append(command, "--glsa-dir", fixture.glsaDir, "--osv=false", "--bugzilla-file", path))
 		if err := cmd.Execute(); err == nil {
 			t.Fatal("invalid snapshot accepted with OSV disabled")
+		}
+	}
+}
+
+func TestBugzillaVerboseIdentifiesUnresolvedReports(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	path := filepath.Join(t.TempDir(), "bugzilla.json")
+	writeBugzillaSnapshot(t, path)
+	var logs bytes.Buffer
+	previousOutput := log.Writer()
+	previousLevel := slog.SetLogLoggerLevel(slog.LevelWarn)
+	log.SetOutput(&logs)
+	t.Cleanup(func() {
+		log.SetOutput(previousOutput)
+		slog.SetLogLoggerLevel(previousLevel)
+	})
+	for _, verbose := range []bool{false, true} {
+		logs.Reset()
+		cmd := NewRootCmd()
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		args := []string{"generate", "--sbom", fixture.newSBOM, "--glsa-dir", fixture.glsaDir, "--osv=false", "--bugzilla-file", path}
+		if verbose {
+			args = append(args, "--verbose")
+		}
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(logs.String(), "bug_id=124") != verbose {
+			t.Errorf("verbose=%t: missing or unexpected unresolved ID: %s", verbose, logs.String())
+		}
+		if verbose && !strings.Contains(logs.String(), `reason="summary does not identify exactly one package"`) {
+			t.Errorf("unresolved reason missing: %s", logs.String())
 		}
 	}
 }

@@ -35,6 +35,7 @@ shared-group readers. New files are owner-readable/writable only.
 diff sides use the same snapshot. Output `tooling` records the source, fetch
 time, SHA-256 and unresolved-report count, or explicitly records that Bugzilla
 is disabled. Full reports remain in the snapshot.
+`--verbose` logs each unresolved report's ID and reason.
 
 ## Package identity, not applicability
 
@@ -62,7 +63,9 @@ identity or hide a following list.
 Brackets, quotes and backticks do not hide list items. Bare slot operators
 (`:=`, `:*`) and comparison operators preserve list checks; wildcard tails and
 version introducers such as `versions 1.2`, `>=v1.2` or `up to 1.2` remain
-unresolved, including after a consumed comparison operator.
+unresolved, including detached braces, `before` and numeric ranges, and after a
+consumed comparison operator. The explicit `also affects` cue must name the same
+package, even when the prefix package is not repeated elsewhere.
 Thus `sys-libs/zlib: out-of-bounds read/write` is accepted, but
 `dev-libs/openssl: affects openssl-1.2 and libressl` is unresolved.
 
