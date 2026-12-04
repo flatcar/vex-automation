@@ -28,3 +28,7 @@ coverage.html
 /security-triage/
 
 /glsa-data/
+
+# Local command handoffs and public Bugzilla snapshots.
+/local-scripts/
+/bugzilla-data.json

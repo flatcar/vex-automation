@@ -216,6 +216,14 @@ func parseEbuildPurl(purl string) (category, name string, ok bool) {
 	if !found || category == "" || name == "" {
 		return "", "", false
 	}
+	category, err := url.PathUnescape(category)
+	if err != nil {
+		return "", "", false
+	}
+	name, err = url.PathUnescape(name)
+	if err != nil {
+		return "", "", false
+	}
 	return category, name, true
 }
 

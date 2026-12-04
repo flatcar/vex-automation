@@ -8,6 +8,8 @@ Gentoo ebuild, checked against GLSAs; it lands in `Document.Ebuilds` with its Po
 category. `pkg:golang/...` and `pkg:cargo/...` are Go modules and Rust crates compiled
 into binaries, checked against OSV.dev; they land in `Document.Modules`. `FullName` gives
 the name each source uses: `category/name` for ebuilds, the module path otherwise.
+Ebuild category/name components are percent-decoded for matching, while `PURL`
+retains the original SBOM spelling for output.
 
 Everything else goes to `Document.Skipped` with a reason, so it can be reported as not
 checked instead of looking clean. The Linux kernel is the main example; another Flatcar

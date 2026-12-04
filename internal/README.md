@@ -58,6 +58,7 @@ binaries such as containerd are not covered by GLSAs, so the tool asks OSV.dev a
 | [`vuln`](./vuln) | The shared vocabulary: a `Finding` and its VEX `Status`. |
 | [`source/glsa`](./source/glsa) | Syncs, parses and matches Gentoo's GLSAs. |
 | [`source/osv`](./source/osv) | Queries and matches OSV.dev; rechecks curl. |
+| [`source/bugzilla`](./source/bugzilla) | Captures public Gentoo security reports; optionally associates them with ebuilds as uncertain candidates. |
 | [`portage`](./portage) | Gentoo version comparison. |
 | [`vexgen`](./vexgen) | Turns findings into an OpenVEX document. |
 | [`diff`](./diff) | Compares two releases and renders the changelog. |
@@ -84,7 +85,8 @@ When unsure, say so. If findings for one CVE disagree, the more worrying one win
 
 ## Known limits
 
-A CVE without a GLSA or OSV.dev record is invisible, and so is a package the SBOM does not
-list. Kernel CVEs are out of scope on purpose; another Flatcar pipeline covers them. The
+A CVE without a GLSA or OSV.dev record is invisible unless it has an identifiable
+Gentoo Bugzilla report and `--bugzilla-file` is enabled. A package the SBOM does not
+list remains outside this inventory. Kernel CVEs are out of scope on purpose; another Flatcar pipeline covers them. The
 tool does not judge reachability: `not_affected` only means "the installed version is
 outside every vulnerable range".

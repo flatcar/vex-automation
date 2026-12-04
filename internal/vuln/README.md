@@ -8,6 +8,13 @@ Sources produce findings and outputs consume them. Keeping the type here means `
 and `diff` never depend on how a source works, and a new source only has to produce
 findings.
 
+Package-only reports set `Candidate`. Before aggregation, `Resolve` attaches their
+references to evaluated findings for the same vulnerability and exact installed
+package. Otherwise they stay `under_investigation`. This prevents a vague report
+from overriding a qualified fix without losing its evidence or hiding uncertainty
+in a different installed version. `References` carry supporting evidence, not
+additional status assertions.
+
 When findings for one vulnerability disagree, the most severe status wins
 (`StatusPrecedence`), because a release cannot be both fixed and affected:
 
