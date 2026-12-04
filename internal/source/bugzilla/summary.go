@@ -13,22 +13,24 @@ import (
 const categoryPattern = `(?:(?:acct|app|cross|dev|games|gnome|gnustep|gui|kde|llvm|lxde|lxqt|mail|mate|media|net|perl|sci|sec|sys|www|x11|xfce)-[a-z0-9+_.-]+|virtual)`
 
 const packageSeparators = `,;/&+|`
+const versionQualifier = `before|up\s+to|to|through|prior\s+to|(?:earlier|older)\s+than|from|between|below`
 
 var (
 	qualifiedPackageName = regexp.MustCompile(`^` + categoryPattern + `/[a-zA-Z0-9][a-zA-Z0-9+_-]*$`)
 	qualifiedMention     = regexp.MustCompile(`\b` + categoryPattern + `/(?:[a-zA-Z0-9][a-zA-Z0-9+_.-]*(?:\{[^}]*\}[a-zA-Z0-9+_.-]*)?|\{)`)
-	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b|as\s+well\s+as\b|along\s+with\b)\s*(\S+)`)
-	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or|as\s+well\s+as|along\s+with)\b)[()\s]*$`)
-	multiwordConnector   = regexp.MustCompile(`(?i)\b(?:as\s+well\s+as|along\s+with)\b`)
+	packageContinuation  = regexp.MustCompile(`(?i)^[()\s]*(?:[` + packageSeparators + `]|and/or\b|and\b|or\b|as\s+well\s+as\b|along\s+with\b|alongside\b|plus\b)\s*(\S+)`)
+	precedingConnector   = regexp.MustCompile(`(?i)(?:[` + packageSeparators + `]|\b(?:and/or|and|or|as\s+well\s+as|along\s+with|alongside|plus)\b)[()\s]*$`)
+	multiwordConnector   = regexp.MustCompile(`(?i)(^|[()\s])(?:as\s+well\s+as|along\s+with|alongside|plus)([()\s]|$)`)
+	parentheticalScope   = regexp.MustCompile(`^\s*(?:\([^()]*\)\s*)+`)
 	summaryURL           = regexp.MustCompile("(?i)https?://[^\\s)\\]}>\"'`\u2018\u2019\u201c\u201d]+")
 	summaryDelimiter     = regexp.MustCompile(`:(?:\s|$)`)
 	slotSuffix           = regexp.MustCompile(`^:(?:[=*]|[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?)`)
 	versionLike          = regexp.MustCompile(`^[<>=~]*[0-9]`)
 	versionIntroducer    = regexp.MustCompile(`(?i)^(?:` +
-		`versions?(?::\s*|\s+)(?:(?:before|up\s+to|to|through|prior\s+to|(?:earlier|older)\s+than)\s+)?[<>=~]*\s*v?\s*[0-9]|` +
-		`(?:before|up\s+to|to|through|prior\s+to|(?:earlier|older)\s+than)\s+(?:versions?\s+)?[<>=~]*\s*v?\s*[0-9]|` +
+		`versions?(?::\s*|\s+)(?:(?:` + versionQualifier + `)\s+)?[<>=~]*\s*v?\s*[0-9]|` +
+		`(?:` + versionQualifier + `)\s+(?:versions?\s+)?[<>=~]*\s*v?\s*[0-9]|` +
 		`[-\x{2013}\x{2014}]\s*[<>=~]*\s*v?\s*[0-9]|` +
-		`[<>=~]*\s*v\s*[0-9]|-?\{\s*[0-9]|all\s+versions?\b|onwards?\b|\*)`)
+		`[<>=~]*\s*(?:v\s*[0-9]|-?\{\s*[<>=~]*\s*[0-9]|\*)|all\s+versions?\b|onwards?\b)`)
 	affectedPackage   = regexp.MustCompile(`(?i)\baffects(?::\s*|\s+)(\S+)`)
 	packagePossessive = regexp.MustCompile(`(?i)['\x{2019}]s\b`)
 	summaryWrappers   = strings.NewReplacer("[", " ", "]", " ", "'", " ", `"`, " ", "`", " ",
@@ -148,6 +150,11 @@ func continuesWithSamePackage(suffix, name string) bool {
 	if strings.HasPrefix(suffix, "*") {
 		return false
 	}
+	if qualifier := parentheticalScope.FindString(suffix); qualifier != "" &&
+		packageContinuation.MatchString(suffix[len(qualifier):]) &&
+		!prefixReferencesSamePackage(packageListFields(qualifier), name) {
+		return false
+	}
 	for {
 		fields := packageListFields(suffix)
 		for len(fields) > 0 {
@@ -222,7 +229,7 @@ func isWordConnector(token string) bool {
 }
 
 func packageListFields(text string) []string {
-	text = multiwordConnector.ReplaceAllString(text, "and")
+	text = multiwordConnector.ReplaceAllString(text, "${1}and${2}")
 	var spaced strings.Builder
 	inBraces := false
 	for _, character := range text {

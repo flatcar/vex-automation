@@ -339,6 +339,9 @@ func TestSummaryPackagePreservesNumericNameComponents(t *testing.T) {
 		"dev-libs/openssl: also affects:OpenSSL":                        "dev-libs/openssl",
 		"sys-libs/zlib:\u00a0affects\u00a0zlib":                         "sys-libs/zlib",
 		"sys-libs/zlib: see \u201chttps://example.org/advisory\u201d":   "sys-libs/zlib",
+		"dev-libs/openssl: OpenSSL alongside OpenSSL":                   "dev-libs/openssl",
+		"dev-libs/openssl plus openssl: issue":                          "dev-libs/openssl",
+		"<games-fps/prboom-plus-2.5.1.7.82: issue":                      "games-fps/prboom-plus",
 		"net-analyzer/tcpdump: TCPDump {ISIS|RSVP} decoding issue":      "net-analyzer/tcpdump",
 	} {
 		got, ok := summaryPackage(summary)
@@ -498,6 +501,19 @@ func TestSummaryPackageRejectsMultiplePackages(t *testing.T) {
 		"dev-libs/openssl: affects [OpenSSL]:0/3 and LibreSSL",
 		"dev-libs/openssl: affects `OpenSSL`:0/3 and LibreSSL",
 		"dev-libs/openssl: affects (OpenSSL):= and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL alongside LibreSSL",
+		"dev-libs/openssl: affects OpenSSL plus LibreSSL",
+		"dev-libs/openssl: LibreSSL alongside OpenSSL",
+		"dev-libs/openssl: LibreSSL plus OpenSSL",
+		"dev-libs/openssl: affects OpenSSL from 1.2 to 1.3 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL between 1.2 and 1.3 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL below 3.0 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL versions below 3.0 and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL {<1.2,>=1.3} and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL >=* and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL <{1.2,1.3} and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL (stable) and LibreSSL",
+		"dev-libs/openssl: affects OpenSSL (CVE-2026-1234) and LibreSSL",
 	} {
 		if name, ok := summaryPackage(summary); ok {
 			t.Errorf("accepted ambiguous summary %q as %q", summary, name)

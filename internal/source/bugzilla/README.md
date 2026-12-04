@@ -57,7 +57,8 @@ following a qualified reference, or the prefix package's bare name, must continu
 with that same package. Preceding list items must also name that package, and bare
 names are compared case-insensitively. Bare-name brace expansions such as
 `zlib{,-ng}` remain ambiguous; version lists such as `zlib-{1.2,1.3}` remain valid.
-Connectors include case-insensitive `and`, `or`, `and/or`, `as well as`, `along with`
+Connectors include case-insensitive `and`, `or`, `and/or`, `as well as`,
+`along with`, `alongside`, `plus`
 and `, ; / & + |`; parentheses and intervening versions do not hide a list.
 Compact comma lists preserve brace-delimited versions. Unsupported version-like
 tokens remain unresolved. Slot/subslot suffixes such as `:0/3` do not affect package
@@ -69,6 +70,9 @@ version introducers such as `versions 1.2`, `>=v1.2` or `up to 1.2` remain
 unresolved, including detached braces, `before` and numeric ranges, and after a
 consumed comparison operator. `all versions`, `onwards` and `older than`
 are also unsupported.
+Numeric `from`, `between` and `below` clauses, including after `versions`,
+remain unresolved. Unknown parenthetical qualifiers immediately before a list
+do not establish package identity and leave that report unresolved.
 The explicit `affects` cue, with an optional colon (no following space required),
 must name the same package, even when the prefix package is not repeated elsewhere.
 Thus `sys-libs/zlib: out-of-bounds read/write` is accepted, but
