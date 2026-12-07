@@ -11,13 +11,13 @@ import (
 	"github.com/flatcar/vex-automation/internal/diff"
 )
 
-func execDiffPackages(t *testing.T, oldDir, newDir string) (string, error) {
+func execDiffPackages(t *testing.T, oldDir, newDir string, args ...string) (string, error) {
 	t.Helper()
 	cmd := NewRootCmd()
 	var out bytes.Buffer
 	cmd.SetOut(&out)
 	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"diff-packages", "--old", oldDir, "--new", newDir})
+	cmd.SetArgs(append([]string{"diff-packages", "--old", oldDir, "--new", newDir}, args...))
 	err := cmd.Execute()
 	return out.String(), err
 }
@@ -46,5 +46,38 @@ func TestDiffPackagesCmd(t *testing.T) {
 	want := "[{flatcar_production_image sys-apps/systemd updated [255.4] [256.1]} {oem-old app-misc/legacy removed [1] []}]"
 	if got := fmt.Sprint(changes); got != want {
 		t.Fatalf("changes = %s, want %s", got, want)
+	}
+}
+
+func TestDiffPackagesCmdMarkdown(t *testing.T) {
+	dir := t.TempDir()
+	oldDir, newDir := filepath.Join(dir, "old"), filepath.Join(dir, "new")
+	for _, d := range []string{oldDir, newDir} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(d, "flatcar_production_image_packages.txt"), "sys-apps/systemd-255.4::coreos-overlay\n")
+	}
+	writeTestFile(t, filepath.Join(oldDir, "oem-old_packages.txt"), "app-misc/legacy-1::coreos-overlay\n")
+
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--format", "markdown"}, "* removed\n  * oem-old: removed.\n"},
+		{[]string{"--format", "markdown", "--all-packages"}, "* removed\n  * app-misc/legacy (oem-old)\n"},
+		{[]string{"--format", "markdown", "--ignore-missing-components"}, "No package changes.\n"},
+	} {
+		out, err := execDiffPackages(t, oldDir, newDir, tc.args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != tc.want {
+			t.Errorf("%v: got %q, want %q", tc.args, out, tc.want)
+		}
+	}
+
+	if _, err := execDiffPackages(t, oldDir, newDir, "--format", "html"); err == nil || err.Error() != `--format must be json or markdown, got "html"` {
+		t.Fatalf("err = %v", err)
 	}
 }

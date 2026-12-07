@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/flatcar/vex-automation/internal/portage"
 	"github.com/flatcar/vex-automation/internal/sbom"
@@ -104,4 +105,78 @@ func union[V any](a, b map[string]V) map[string]V {
 	maps.Copy(keys, a)
 	maps.Copy(keys, b)
 	return keys
+}
+
+// FormatPackageChanges writes changes as a Markdown list in the style of
+// package-helpers' pkg-build-diff.sh, grouped into removed, added and updated
+// packages. A package that changed the same way in several components is
+// listed once, followed by those components. The changes of
+// removedComponents and addedComponents are replaced by one line each.
+func FormatPackageChanges(changes []PackageChange, removedComponents, addedComponents []string) string {
+	sections := map[string]map[string][]string{"removed": {}, "added": {}, "updated": {}}
+	for _, component := range removedComponents {
+		sections["removed"][shortComponent(component)+": removed."] = nil
+	}
+	for _, component := range addedComponents {
+		sections["added"][shortComponent(component)+": added."] = nil
+	}
+	for _, c := range changes {
+		if slices.Contains(removedComponents, c.Component) || slices.Contains(addedComponents, c.Component) {
+			continue
+		}
+		section, line := c.Kind, c.Package
+		switch c.Kind {
+		case "removed":
+		case "added":
+			line += " " + strings.Join(c.New, ", ")
+		default:
+			section = "updated"
+			line += " " + strings.Join(c.Old, ", ") + " ==> " + strings.Join(c.New, ", ")
+			if c.Kind == "downgraded" {
+				line += " ( DOWNGRADE !!! )"
+			}
+		}
+		sections[section][line] = append(sections[section][line], shortComponent(c.Component))
+	}
+
+	var out strings.Builder
+	for _, section := range []string{"removed", "added", "updated"} {
+		if len(sections[section]) == 0 {
+			continue
+		}
+		fmt.Fprintf(&out, "* %s\n", section)
+		for _, line := range slices.Sorted(maps.Keys(sections[section])) {
+			fmt.Fprintf(&out, "  * %s", line)
+			if components := sections[section][line]; components != nil {
+				slices.Sort(components)
+				fmt.Fprintf(&out, " (%s)", strings.Join(components, ","))
+			}
+			out.WriteString("\n")
+		}
+	}
+	if out.Len() == 0 {
+		return "No package changes.\n"
+	}
+	return out.String()
+}
+
+// shortComponent names a component like pkg-build-diff.sh does, e.g.
+// "flatcar_production_image" is "base" and "flatcar-podman" is
+// "sysext-podman".
+func shortComponent(component string) string {
+	switch component {
+	case "flatcar_production_image":
+		return "base"
+	case "flatcar_developer_container":
+		return "dev"
+	case "flatcar_sdk":
+		return "SDK"
+	}
+	if board, ok := strings.CutPrefix(component, "flatcar_sdk_"); ok {
+		return board + "-usr"
+	}
+	if sysext, ok := strings.CutPrefix(component, "flatcar-"); ok {
+		return "sysext-" + sysext
+	}
+	return component
 }

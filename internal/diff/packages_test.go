@@ -65,3 +65,30 @@ func TestComparePackagesWithNilRelease(t *testing.T) {
 		t.Fatalf("changes = %v, err %v", changes, err)
 	}
 }
+
+func TestFormatPackageChanges(t *testing.T) {
+	changes := []PackageChange{
+		{Component: "flatcar_production_image", Package: "a/kernel", Kind: "updated", Old: []string{"6.1"}, New: []string{"6.2"}},
+		{Component: "flatcar_developer_container", Package: "a/kernel", Kind: "updated", Old: []string{"6.1"}, New: []string{"6.2"}},
+		{Component: "flatcar-podman", Package: "a/down", Kind: "downgraded", Old: []string{"2"}, New: []string{"1.9"}},
+		{Component: "flatcar_sdk_arm64", Package: "a/gone", Kind: "removed", Old: []string{"1"}},
+		{Component: "oem-azure", Package: "a/new", Kind: "added", New: []string{"1", "2"}},
+		{Component: "oem-old", Package: "a/legacy", Kind: "removed", Old: []string{"1"}},
+	}
+	want := `* removed
+  * a/gone (arm64-usr)
+  * oem-old: removed.
+* added
+  * a/new 1, 2 (oem-azure)
+  * sysext-zfs: added.
+* updated
+  * a/down 2 ==> 1.9 ( DOWNGRADE !!! ) (sysext-podman)
+  * a/kernel 6.1 ==> 6.2 (base,dev)
+`
+	if got := FormatPackageChanges(changes, []string{"oem-old"}, []string{"flatcar-zfs"}); got != want {
+		t.Fatalf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if got := FormatPackageChanges(nil, nil, nil); got != "No package changes.\n" {
+		t.Fatalf("empty report = %q", got)
+	}
+}

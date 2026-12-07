@@ -278,14 +278,76 @@ skip it.
 
 `diff-packages` compares the `*_packages.txt` files published next to every image, OEM and
 sysext (e.g. `https://stable.release.flatcar-linux.net/amd64-usr/current/`) of two
-releases, downloaded into two directories:
+releases, downloaded into two directories. By default it writes JSON with one entry per
+component and package that was `added`, `removed`, `updated` or `downgraded`, by Portage's
+version order (so `1.0_rc1` to `1.0` is an update):
 
 ```console
-./bin/flatcar-vex diff-packages --old ./4757.2.3 --new ./4757.2.4
+$ ./bin/flatcar-vex diff-packages --old ./4757.2.3-amd64 --new ./4757.2.4-amd64
+[
+  {
+    "component": "flatcar_developer_container",
+    "package": "app-misc/ca-certificates",
+    "kind": "updated",
+    "old": [
+      "3.132"
+    ],
+    "new": [
+      "3.133"
+    ]
+  },
+  ...
+]
 ```
 
-It writes JSON with one entry per component and package that was `added`, `removed`,
-`updated` or `downgraded`, by Portage's version order (so `1.0_rc1` to `1.0` is an update).
+`--format markdown` writes a short report in the style of package-helpers'
+`pkg-build-diff.sh` instead, listing each change once with the components it affects
+(`base` is the production image, `dev` the developer container, `sysext-*` and `oem-*` the
+extensions):
+
+```console
+$ ./bin/flatcar-vex diff-packages --old ./4757.2.3-amd64 --new ./4757.2.4-amd64 --format markdown
+* updated
+  * app-emulation/hv-daemons 6.12.114 ==> 6.12.118 (oem-azure,oem-hyperv)
+  * app-misc/ca-certificates 3.132 ==> 3.133 (base,dev)
+  * sys-kernel/coreos-kernel 6.12.114 ==> 6.12.118 (base,dev)
+  * sys-kernel/coreos-modules 6.12.114 ==> 6.12.118 (base,dev)
+```
+
+Sections are `removed`, `added` and `updated`, and empty ones are left out. A version that
+went down is listed under `updated` and marked ` ( DOWNGRADE !!! )`. When nothing changed,
+the report is `No package changes.`
+
+To check that arm64 matches amd64 in the same release, compare the two and add
+`--ignore-missing-components`, which leaves out the OEMs and sysexts not built for arm64.
+Ideally the report is empty; anything listed is a difference to look at:
+
+```console
+$ ./bin/flatcar-vex diff-packages --old ./4757.2.4-amd64 --new ./4757.2.4-arm64 \
+    --format markdown --ignore-missing-components
+* removed
+  * app-emulation/xenserver-pv-version (base,dev)
+  * app-emulation/xenstore (base,dev)
+  * sys-auth/google-oslogin (base,dev)
+  * sys-firmware/intel-microcode (base,dev)
+* updated
+  * x11-drivers/nvidia-drivers-service 535.309.01 ==> 570.211.01 (base,dev)
+```
+
+Without that flag, a component only one release has is reported as a single line:
+
+```console
+$ ./bin/flatcar-vex diff-packages --old ./4757.2.4-amd64 --new ./4757.2.4-arm64 --format markdown
+* removed
+  * app-emulation/xenserver-pv-version (base,dev)
+  * app-emulation/xenstore (base,dev)
+  * oem-cloudsigma: removed.
+  * oem-cloudstack: removed.
+  ...
+```
+
+Add `--all-packages` to list every package of such a component instead, e.g.
+`acct-group/cuse (oem-vmware)`. Use `-o <file>` to write any of these reports to a file.
 
 #### Putting it together
 
