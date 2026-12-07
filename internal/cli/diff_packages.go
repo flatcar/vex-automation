@@ -57,12 +57,12 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 			if isFile(oldPath) && isFile(newPath) {
 				oldSources = map[string]sources{componentName(newPath): oldSources[componentName(oldPath)]}
 			}
+			removed := onlyIn(oldSources, newSources, ignoreMissing)
+			added := onlyIn(newSources, oldSources, ignoreMissing)
 			oldComponents, newComponents, err := loadSharedSources(oldSources, newSources)
 			if err != nil {
 				return err
 			}
-			removed := onlyIn(oldComponents, newComponents, ignoreMissing)
-			added := onlyIn(newComponents, oldComponents, ignoreMissing)
 			changes, err := diff.ComparePackages(oldComponents, newComponents)
 			if err != nil {
 				return err
@@ -216,7 +216,7 @@ func isFile(path string) bool {
 
 // onlyIn returns the components of a that b does not have, sorted. With
 // remove set, it deletes them from a instead.
-func onlyIn(a, b map[string]sbom.Document, remove bool) []string {
+func onlyIn[V any](a, b map[string]V, remove bool) []string {
 	var names []string
 	for name := range a {
 		if _, ok := b[name]; ok {
