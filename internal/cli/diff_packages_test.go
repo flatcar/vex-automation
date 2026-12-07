@@ -90,25 +90,27 @@ func TestDiffPackagesCmdReadsSBOMsAndSingleFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-255.4::coreos-overlay\n")
-	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_sbom.json"), sbomJSON("old", "pkg:golang/example.com/mod@v1.9.0", "pkg:golang/example.com/dev@v1.2.3"))
-	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-256.1::coreos-overlay\n")
-	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_sbom.json"), sbomJSON("new", "pkg:golang/example.com/mod@v1.10.0", "pkg:golang/example.com/dev@(devel)"))
+	// systemd is in both files of a release, gcc only in the package lists and
+	// docker only in the SBOMs.
+	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-255.4::coreos-overlay\nsys-devel/gcc-14.3.1::portage-stable\n")
+	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_sbom.json"), sbomJSON("old", "pkg:golang/example.com/mod@v1.9.0", "pkg:golang/example.com/dev@v1.2.3", "pkg:ebuild/sys-apps/systemd@255.4", "pkg:ebuild/app-containers/docker@27.0"))
+	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-256.1::coreos-overlay\nsys-devel/gcc-14.3.1::portage-stable\n")
+	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_sbom.json"), sbomJSON("new", "pkg:golang/example.com/mod@v1.10.0", "pkg:golang/example.com/dev@(devel)", "pkg:ebuild/sys-apps/systemd@256.1", "pkg:ebuild/app-containers/docker@28.0"))
 	sbomOnlyDir := filepath.Join(dir, "sbom-only")
 	if err := os.Mkdir(sbomOnlyDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeTestFile(t, filepath.Join(sbomOnlyDir, "flatcar_production_image_sbom.json"), sbomJSON("new", "pkg:golang/example.com/mod@v1.10.0"))
+	writeTestFile(t, filepath.Join(sbomOnlyDir, "flatcar_production_image_sbom.json"), sbomJSON("new", "pkg:golang/example.com/mod@v1.10.0", "pkg:ebuild/sys-apps/systemd@256.1", "pkg:ebuild/app-containers/docker@28.0"))
 	qlist := filepath.Join(dir, "qlist.txt")
-	writeTestFile(t, qlist, "sys-apps/systemd-255.4\n")
+	writeTestFile(t, qlist, "sys-apps/systemd-255.4\nsys-devel/gcc-14.3.1\n")
 
 	for _, tc := range []struct {
 		oldPath, newPath, want string
 	}{
-		{oldDir, newDir, "[{flatcar_production_image example.com/dev golang downgraded [v1.2.3] [(devel)]} {flatcar_production_image example.com/mod golang updated [v1.9.0] [v1.10.0]} {flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
+		{oldDir, newDir, "[{flatcar_production_image app-containers/docker ebuild updated [27.0] [28.0]} {flatcar_production_image example.com/dev golang downgraded [v1.2.3] [(devel)]} {flatcar_production_image example.com/mod golang updated [v1.9.0] [v1.10.0]} {flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 		{qlist, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
-		{qlist, filepath.Join(newDir, "flatcar_production_image_sbom.json"), "[{flatcar_production_image sys-apps/systemd ebuild removed [255.4] []}]"},
-		{oldDir, sbomOnlyDir, "[{flatcar_production_image example.com/dev golang removed [v1.2.3] []} {flatcar_production_image example.com/mod golang updated [v1.9.0] [v1.10.0]}]"},
+		{qlist, filepath.Join(newDir, "flatcar_production_image_sbom.json"), "[{flatcar_production_image app-containers/docker ebuild added [] [28.0]} {flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]} {flatcar_production_image sys-devel/gcc ebuild removed [14.3.1] []}]"},
+		{oldDir, sbomOnlyDir, "[{flatcar_production_image app-containers/docker ebuild updated [27.0] [28.0]} {flatcar_production_image example.com/dev golang removed [v1.2.3] []} {flatcar_production_image example.com/mod golang updated [v1.9.0] [v1.10.0]} {flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 		{filepath.Join(oldDir, "flatcar_production_image_packages.txt"), newDir, "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 	} {
 		out, err := execDiffPackages(t, tc.oldPath, tc.newPath)
