@@ -46,7 +46,9 @@ runs:
         mkdir -p "$dir"
         cd "$dir"
         gh release download "$VERSION" --repo "$REPO" --clobber --pattern "$asset" --pattern checksums.txt
-        grep " $asset\$" checksums.txt | shasum -a 256 -c
+        sum=sha256sum
+        command -v sha256sum >/dev/null || sum="shasum -a 256"
+        grep " $asset\$" checksums.txt | $sum -c
         if [ "$ext" = zip ]; then 7z x -y "$asset" >/dev/null; else tar -xzf "$asset"; fi
         echo "$dir" >> "$GITHUB_PATH"
         echo "version=$VERSION" >> "$GITHUB_OUTPUT"
