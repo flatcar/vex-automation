@@ -46,18 +46,21 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 			if format != "json" && format != "markdown" {
 				return fmt.Errorf("--format must be json or markdown, got %q", format)
 			}
-			oldSources, err := loadComponents(oldPath)
+			oldSources, err := findComponents(oldPath)
 			if err != nil {
 				return err
 			}
-			newSources, err := loadComponents(newPath)
+			newSources, err := findComponents(newPath)
 			if err != nil {
 				return err
 			}
 			if isFile(oldPath) && isFile(newPath) {
 				oldSources = map[string]sources{componentName(newPath): oldSources[componentName(oldPath)]}
 			}
-			oldComponents, newComponents := mergeSharedSources(oldSources, newSources)
+			oldComponents, newComponents, err := loadSharedSources(oldSources, newSources)
+			if err != nil {
+				return err
+			}
 			removed := onlyIn(oldComponents, newComponents, ignoreMissing)
 			added := onlyIn(newComponents, oldComponents, ignoreMissing)
 			changes, err := diff.ComparePackages(oldComponents, newComponents)
@@ -84,16 +87,15 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 	return cmd
 }
 
-// sources are the files of one component by kind, "package list" or
+// sources are the file paths of one component by kind, "package list" or
 // "SBOM".
-type sources map[string]sbom.Document
+type sources map[string]string
 
-// loadComponents loads path as described in the diff-packages help, by
-// component name.
-func loadComponents(path string) (map[string]sources, error) {
+// findComponents finds the files of path as described in the diff-packages
+// help, by component name.
+func findComponents(path string) (map[string]sources, error) {
 	if isFile(path) {
-		doc, err := loadComponentFile(path)
-		return map[string]sources{componentName(path): {sourceKind(path): doc}}, err
+		return map[string]sources{componentName(path): {sourceKind(path): path}}, nil
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
@@ -104,15 +106,11 @@ func loadComponents(path string) (map[string]sources, error) {
 		if !strings.HasSuffix(entry.Name(), "_packages.txt") && !strings.HasSuffix(entry.Name(), "_sbom.json") {
 			continue
 		}
-		doc, err := loadComponentFile(filepath.Join(path, entry.Name()))
-		if err != nil {
-			return nil, err
-		}
 		name := componentName(entry.Name())
 		if components[name] == nil {
 			components[name] = sources{}
 		}
-		components[name][sourceKind(entry.Name())] = doc
+		components[name][sourceKind(entry.Name())] = filepath.Join(path, entry.Name())
 	}
 	if len(components) == 0 {
 		return nil, fmt.Errorf("no *_packages.txt or *_sbom.json file in %q", path)
@@ -120,22 +118,26 @@ func loadComponents(path string) (map[string]sources, error) {
 	return components, nil
 }
 
-// mergeSharedSources merges the files of each component. For a component
-// both releases have, it merges only the kinds of file both have, so a
-// package that only one kind lists is not reported as added or removed.
+// loadSharedSources loads and merges the files of each component. For a
+// component both releases have, it loads only the kinds of file both have,
+// so a package that only one kind lists is not reported as added or removed.
 // Without a kind in common, it keeps only the ebuilds, as package lists have
 // no golang or cargo modules.
-func mergeSharedSources(oldSources, newSources map[string]sources) (oldComponents, newComponents map[string]sbom.Document) {
+func loadSharedSources(oldSources, newSources map[string]sources) (oldComponents, newComponents map[string]sbom.Document, err error) {
 	oldComponents, newComponents = map[string]sbom.Document{}, map[string]sbom.Document{}
 	for name, oldFiles := range oldSources {
 		if _, ok := newSources[name]; !ok {
-			oldComponents[name] = merge(oldFiles, slices.Collect(maps.Keys(oldFiles)))
+			if oldComponents[name], err = load(oldFiles, slices.Collect(maps.Keys(oldFiles))); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	for name, newFiles := range newSources {
 		oldFiles, ok := oldSources[name]
 		if !ok {
-			newComponents[name] = merge(newFiles, slices.Collect(maps.Keys(newFiles)))
+			if newComponents[name], err = load(newFiles, slices.Collect(maps.Keys(newFiles))); err != nil {
+				return nil, nil, err
+			}
 			continue
 		}
 		var shared []string
@@ -144,30 +146,41 @@ func mergeSharedSources(oldSources, newSources map[string]sources) (oldComponent
 				shared = append(shared, kind)
 			}
 		}
+		oldKinds, newKinds := shared, shared
 		switch {
 		case len(shared) == 0:
 			slog.Warn("the releases have no kind of file in common for this component: comparing only ebuilds, which may differ between package lists and SBOMs", "component", name)
-			oldComponents[name] = sbom.Document{Ebuilds: merge(oldFiles, slices.Collect(maps.Keys(oldFiles))).Ebuilds}
-			newComponents[name] = sbom.Document{Ebuilds: merge(newFiles, slices.Collect(maps.Keys(newFiles))).Ebuilds}
-			continue
+			oldKinds, newKinds = slices.Collect(maps.Keys(oldFiles)), slices.Collect(maps.Keys(newFiles))
 		case len(shared) < len(oldFiles) || len(shared) < len(newFiles):
 			slog.Warn("the releases have different files for this component: comparing only the kinds both have", "component", name, "kinds", shared)
 		}
-		oldComponents[name] = merge(oldFiles, shared)
-		newComponents[name] = merge(newFiles, shared)
+		if oldComponents[name], err = load(oldFiles, oldKinds); err != nil {
+			return nil, nil, err
+		}
+		if newComponents[name], err = load(newFiles, newKinds); err != nil {
+			return nil, nil, err
+		}
+		if len(shared) == 0 {
+			oldComponents[name] = sbom.Document{Ebuilds: oldComponents[name].Ebuilds}
+			newComponents[name] = sbom.Document{Ebuilds: newComponents[name].Ebuilds}
+		}
 	}
-	return oldComponents, newComponents
+	return oldComponents, newComponents, nil
 }
 
-// merge returns the packages of the given kinds of file.
-func merge(files sources, kinds []string) sbom.Document {
+// load loads and merges the given kinds of file.
+func load(files sources, kinds []string) (sbom.Document, error) {
 	var doc sbom.Document
 	for _, kind := range kinds {
-		doc.Ebuilds = append(doc.Ebuilds, files[kind].Ebuilds...)
-		doc.Modules = append(doc.Modules, files[kind].Modules...)
-		doc.Skipped = append(doc.Skipped, files[kind].Skipped...)
+		file, err := loadComponentFile(files[kind])
+		if err != nil {
+			return sbom.Document{}, err
+		}
+		doc.Ebuilds = append(doc.Ebuilds, file.Ebuilds...)
+		doc.Modules = append(doc.Modules, file.Modules...)
+		doc.Skipped = append(doc.Skipped, file.Skipped...)
 	}
-	return doc
+	return doc, nil
 }
 
 func loadComponentFile(path string) (sbom.Document, error) {
