@@ -243,6 +243,12 @@ func TestSnapshotRoundTripAndFailedSave(t *testing.T) {
 	if err := snapshot.Save(path); err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil || info.Mode().Perm() != 0o644 {
+			t.Fatalf("new public snapshot is not readable: %v / %v", info, err)
+		}
+	}
 	loaded, digest, err := Load(path)
 	if err != nil || len(digest) != 64 || len(loaded.Bugs) != 1 {
 		t.Fatalf("load: %+v %q %v", loaded, digest, err)

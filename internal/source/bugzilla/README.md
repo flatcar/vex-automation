@@ -36,6 +36,9 @@ Search advances by ascending report ID and continues until an empty page, even
 after a short page. API faults, malformed responses and unusable records fail
 the operation. Only a validated snapshot replaces the old file; failed refreshes
 leave it unchanged. The searches are not an atomic upstream database snapshot.
+New public snapshots use mode `0644`; replacements preserve existing permission
+bits. Atomic replacement does not preserve ownership or ACLs. For group-shared
+caches, configure group inheritance on the parent directory.
 Duplicate metadata must include `dupe_of`; an explicit `null` means no duplicate.
 The same decoder enforces this for REST responses and local snapshots.
 

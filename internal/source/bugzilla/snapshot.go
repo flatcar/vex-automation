@@ -198,12 +198,14 @@ func (snapshot Snapshot) Save(path string) error {
 	if writtenFile.Size() > maxSnapshotBytes {
 		return fmt.Errorf("bugzilla: snapshot exceeds %d bytes", maxSnapshotBytes)
 	}
+	mode := os.FileMode(0o644)
 	if destination, err := os.Stat(path); err == nil {
-		if err := temporaryFile.Chmod(destination.Mode().Perm()); err != nil {
-			return fmt.Errorf("preserving Bugzilla snapshot permissions: %w", err)
-		}
+		mode = destination.Mode().Perm()
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("checking Bugzilla snapshot permissions: %w", err)
+	}
+	if err := temporaryFile.Chmod(mode); err != nil {
+		return fmt.Errorf("setting Bugzilla snapshot permissions: %w", err)
 	}
 	if err := temporaryFile.Close(); err != nil {
 		return fmt.Errorf("closing Bugzilla snapshot: %w", err)
