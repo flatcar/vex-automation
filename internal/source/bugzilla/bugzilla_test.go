@@ -244,6 +244,27 @@ func TestSnapshotValidation(t *testing.T) {
 	}
 }
 
+func TestReportValidationDiagnostics(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		mutate func(*Bug)
+		detail string
+	}{
+		{"missing title", func(bug *Bug) { bug.Summary = "" }, "missing summary"},
+		{"missing aliases", func(bug *Bug) { bug.Alias = nil }, "missing aliases"},
+		{"wrong scope", func(bug *Bug) { bug.Product = "Other" }, `product "Other"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			bug := testBug(123, "dev-libs/openssl: issue")
+			test.mutate(&bug)
+			err := validateBugs([]Bug{bug})
+			if err == nil || !strings.Contains(err.Error(), "123") || !strings.Contains(err.Error(), test.detail) {
+				t.Fatalf("validation did not identify report and failure: %v", err)
+			}
+		})
+	}
+}
+
 func TestSnapshotRoundTripAndFailedSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "new", "snapshot.json")
 	snapshot := testSnapshot(testBug(123, "dev-libs/openssl: issue"))

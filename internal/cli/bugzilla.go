@@ -126,8 +126,10 @@ func (options *sharedOptions) loadBugzilla(documents ...sbom.Document) (*bugzill
 	}
 	for _, document := range documents {
 		names := slices.Sorted(maps.Keys(sbom.EbuildsByName(document.Ebuilds)))
-		if len(snapshot.MissingPackages(names)) > 0 {
-			return nil, fmt.Errorf("bugzilla snapshot does not cover this release's ebuilds; rerun sync-bugzilla with --sbom for every compared release")
+		missingNames := snapshot.MissingPackages(names)
+		if len(missingNames) > 0 {
+			return nil, fmt.Errorf("bugzilla snapshot does not cover SBOM %q: %d missing packages (including %s); rerun sync-bugzilla with --sbom for every compared release",
+				document.Name, len(missingNames), missingNames[0])
 		}
 	}
 	input := &bugzillaInput{
@@ -145,11 +147,7 @@ func (options *sharedOptions) loadBugzilla(documents ...sbom.Document) (*bugzill
 }
 
 func (input *bugzillaInput) describe() string {
-	description := fmt.Sprintf("Gentoo Bugzilla %s/%s at %s, fetched %s, sha256:%s; title searches for %d packages",
+	return fmt.Sprintf("Gentoo Bugzilla %s/%s at %s, fetched %s, sha256:%s; title searches for %d packages; unresolved package identities: %d (see snapshot)",
 		bugzilla.Product, bugzilla.Component, input.snapshot.BaseURL,
-		input.snapshot.Fetched.Format(time.RFC3339), input.digest, len(input.snapshot.Packages))
-	if len(input.matcher.Unresolved) > 0 {
-		description += fmt.Sprintf("; unresolved package identities: %d (see snapshot)", len(input.matcher.Unresolved))
-	}
-	return description
+		input.snapshot.Fetched.Format(time.RFC3339), input.digest, len(input.snapshot.Packages), len(input.matcher.Unresolved))
 }

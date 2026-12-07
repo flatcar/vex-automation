@@ -99,11 +99,19 @@ func validateBaseURL(raw string) error {
 func validateBugs(bugs []Bug) error {
 	seenBugIDs := map[int]bool{}
 	for _, bug := range bugs {
-		invalidID := bug.ID <= 0 || seenBugIDs[bug.ID]
-		hasMetadata := strings.TrimSpace(bug.Summary) != "" && bug.Alias != nil && !bug.Modified.IsZero()
-		isSecurityReport := bug.Product == Product && bug.Component == Component
-		if invalidID || !hasMetadata || !isSecurityReport {
-			return fmt.Errorf("bugzilla: invalid, duplicate or incorrectly scoped report %d", bug.ID)
+		switch {
+		case bug.ID <= 0:
+			return fmt.Errorf("bugzilla: invalid report ID %d", bug.ID)
+		case seenBugIDs[bug.ID]:
+			return fmt.Errorf("bugzilla: duplicate report %d", bug.ID)
+		case strings.TrimSpace(bug.Summary) == "":
+			return fmt.Errorf("bugzilla: report %d is missing summary", bug.ID)
+		case bug.Alias == nil:
+			return fmt.Errorf("bugzilla: report %d is missing aliases", bug.ID)
+		case bug.Modified.IsZero():
+			return fmt.Errorf("bugzilla: report %d is missing modification time", bug.ID)
+		case bug.Product != Product || bug.Component != Component:
+			return fmt.Errorf("bugzilla: report %d has unexpected product %q or component %q", bug.ID, bug.Product, bug.Component)
 		}
 		seenBugIDs[bug.ID] = true
 	}

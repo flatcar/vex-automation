@@ -115,6 +115,54 @@ func TestBugzillaGenerateAndDiff(t *testing.T) {
 	}
 }
 
+func TestBugzillaZeroUnresolvedProvenance(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	path := filepath.Join(t.TempDir(), "bugzilla.json")
+	writeBugzillaSnapshot(t, path)
+	snapshot, _, err := bugzilla.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.Bugs = snapshot.Bugs[:1]
+	if err := snapshot.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"generate", "--sbom", fixture.newSBOM},
+		{"diff", "--old-sbom", fixture.oldSBOM, "--new-sbom", fixture.newSBOM},
+	} {
+		cmd := NewRootCmd()
+		var output bytes.Buffer
+		cmd.SetOut(&output)
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(append(args, "--glsa-dir", fixture.glsaDir, "--osv=false", "--bugzilla-file", path))
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(output.String(), "unresolved package identities: 0") {
+			t.Errorf("%s omitted the zero unresolved count: %s", args[0], output.String())
+		}
+	}
+}
+
+func TestBugzillaCoverageErrorIdentifiesInventory(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	path := filepath.Join(t.TempDir(), "bugzilla.json")
+	writeBugzillaSnapshot(t, path)
+	uncoveredSBOM := filepath.Join(t.TempDir(), "uncovered.json")
+	writeTestFile(t, uncoveredSBOM, sbomJSON("stable-1.0.1", "pkg:ebuild/sys-libs/zlib@1.2.3"))
+	_, err := execDiff(t, "--old-sbom", fixture.oldSBOM, "--new-sbom", uncoveredSBOM,
+		"--glsa-dir", fixture.glsaDir, "--osv=false", "--bugzilla-file", path)
+	if err == nil {
+		t.Fatal("uncovered inventory accepted")
+	}
+	for _, detail := range []string{"/build/images/amd64-usr/stable-1.0.1/rootfs", "1 missing", "sys-libs/zlib"} {
+		if !strings.Contains(err.Error(), detail) {
+			t.Errorf("coverage error omitted %q: %v", detail, err)
+		}
+	}
+}
+
 func TestBugzillaSnapshotValidationWithOSVDisabled(t *testing.T) {
 	fixture := writeDiffFixture(t)
 	path := filepath.Join(t.TempDir(), "invalid.json")
