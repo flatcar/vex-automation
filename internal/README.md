@@ -54,13 +54,13 @@ binaries such as containerd are not covered by GLSAs, so the tool asks OSV.dev a
 | Package | Role |
 |---|---|
 | [`cli`](./cli) | The commands. The only package that knows the whole flow, so start here. |
-| [`sbom`](./sbom) | Reads an SBOM and sorts its packages by ecosystem. |
+| [`sbom`](./sbom) | Reads an SBOM or package list and sorts its packages by ecosystem. |
 | [`vuln`](./vuln) | The shared vocabulary: a `Finding` and its VEX `Status`. |
 | [`source/glsa`](./source/glsa) | Syncs, parses and matches Gentoo's GLSAs. |
 | [`source/osv`](./source/osv) | Queries and matches OSV.dev; rechecks curl. |
 | [`portage`](./portage) | Gentoo version comparison. |
 | [`vexgen`](./vexgen) | Turns findings into an OpenVEX document. |
-| [`diff`](./diff) | Compares two releases and renders the changelog. |
+| [`diff`](./diff) | Compares two releases: their findings (the changelog) or their package versions. |
 
 Dependencies point one way: `cli` uses everything; sources produce `vuln.Finding`s from
 `sbom.Package`s; `vexgen` and `diff` consume findings and never know which source made

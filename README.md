@@ -261,6 +261,19 @@ and clones the GLSA repository into `.local/test-cache` (set `FLATCAR_VEX_TEST_C
 to use another directory), and it queries OSV.dev. `go test -short` and `make test-quick`
 skip it.
 
+#### 6. Diffing package versions
+
+`diff-packages` compares the `*_packages.txt` files published next to every image, OEM and
+sysext (e.g. `https://stable.release.flatcar-linux.net/amd64-usr/current/`) of two
+releases, downloaded into two directories:
+
+```console
+./bin/flatcar-vex diff-packages --old ./4757.2.3 --new ./4757.2.4
+```
+
+It writes JSON with one entry per component and package that was `added`, `removed`,
+`updated` or `downgraded`, by Portage's version order (so `1.0_rc1` to `1.0` is an update).
+
 #### Putting it together
 
 A one-liner that keeps the GLSA mirror fresh and regenerates the VEX document, suitable
