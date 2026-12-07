@@ -32,8 +32,9 @@ image, OEM and sysext, and "<component>_sbom.json" SPDX SBOMs; both files of
 one component are merged. If the releases have different files for a
 component, only the kinds both have are compared, as an SBOM and a package
 list do not list the same ebuilds; with none in common, only ebuilds are
-compared. A single file is an SPDX SBOM if its name ends in ".json", else a package list ("category/name-version" per line, as written
-by "qlist -Iv"). Two single files are compared as the same component.
+compared. A single file is an SPDX SBOM if its name ends in ".json", else
+a package list ("category/name-version" per line, as written by
+"qlist -Iv"). Two single files are compared as the same component.
 
 --format json (the default) lists every change per component. --format
 markdown writes a human-readable report in the style of package-helpers'
