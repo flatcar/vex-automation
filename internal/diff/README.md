@@ -42,8 +42,3 @@ covers and whether OSV.dev was off. The changelog has only the `fixed` bucket, o
 Markdown line per package with its CVEs, so check the JSON before trusting an empty
 changelog. Go's `stdlib` and `toolchain` share one "Go" line, and a CVE is held back from
 it while either of them is still affected or unchecked.
-
-`ComparePackages` compares only the ebuild versions of two releases, per component, for
-`diff-packages`. A package is `added`, `removed`, `updated` or `downgraded`; downgraded means
-its newest version went down by `portage.Compare`. Identical changes in several components
-are merged into one, and `FormatPackageChanges` renders them as a Markdown table.

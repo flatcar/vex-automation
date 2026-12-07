@@ -26,9 +26,8 @@ sys-apps/systemd-255.4_rc1-r2::coreos-overlay
 	}
 }
 
-func TestLoadPackageListRejectsUnusableLists(t *testing.T) {
+func TestLoadPackageListRejectsMalformedLines(t *testing.T) {
 	tests := map[string]string{
-		"empty":       "\n",
 		"no repo":     "sys-apps/systemd-255.4\n",
 		"no version":  "sys-apps/systemd::portage-stable\n",
 		"no category": "systemd-255.4::portage-stable\n",

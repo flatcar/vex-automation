@@ -42,10 +42,6 @@ no findings they would all look clean, and sets `not_checked.osv_disabled`. Unpa
 GLSA files fail the run unless `--allow-glsa-errors` is set, and then `tooling` records
 how many were skipped.
 
-`diff-packages` needs no vulnerability data. It loads a directory of package lists (one
-component per `*_packages.txt` file), a single list or an SBOM for each side and hands them
-to `diff.ComparePackages`. Two single files are one component, whatever their names.
-
 The product ID that every VEX statement applies to is derived from the SBOM name, e.g.
 `pkg:generic/flatcar-container-linux@4593.2.4?channel=stable` (`deriveProductID`).
 

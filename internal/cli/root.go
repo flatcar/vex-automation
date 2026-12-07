@@ -1,7 +1,7 @@
-// Package cli implements the flatcar-vex commands (sync-glsa, generate,
-// diff and diff-packages). It is the only package that ties the others
-// together, so start reading here. README.md in this directory explains
-// the flow, and internal/README.md the design.
+// Package cli implements the flatcar-vex commands (sync-glsa, generate and
+// diff). It is the only package that ties the others together, so start
+// reading here. README.md in this directory explains the flow, and
+// internal/README.md the design.
 package cli
 
 import (
@@ -23,8 +23,7 @@ Container Linux releases, by matching release SBOMs against the Gentoo GLSA
 corpus (ebuild packages, using only data Flatcar and Gentoo already publish)
 and OSV.dev's public API (golang/cargo packages; requires live network
 access, disable with "generate --osv=false"). "diff" compares two releases
-and drafts the "Security fixes" section of the release notes;
-"diff-packages" compares their package versions.
+and drafts the "Security fixes" section of the release notes.
 
 See docs/plan.md in this repository for the full design and current status.`,
 		Version: Version,

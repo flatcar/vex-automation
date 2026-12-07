@@ -36,8 +36,5 @@ func LoadPackageList(path string) (Document, error) {
 		}
 		doc.Ebuilds = append(doc.Ebuilds, Package{Ecosystem: Ebuild, Category: groups[1], Name: groups[2], Version: groups[3]})
 	}
-	if len(doc.Ebuilds) == 0 {
-		return Document{}, fmt.Errorf("package list %q contains no package", path)
-	}
 	return doc, nil
 }

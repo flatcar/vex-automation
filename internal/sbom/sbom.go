@@ -1,6 +1,6 @@
-// Package sbom reads the SPDX SBOMs and package lists that Flatcar
-// publishes and sorts their packages by ecosystem, which decides which
-// vulnerability source checks them. See README.md.
+// Package sbom reads the SPDX SBOMs that Flatcar publishes and sorts their
+// packages by ecosystem, which decides which vulnerability source checks
+// them. See README.md.
 package sbom
 
 import (

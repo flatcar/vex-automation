@@ -263,19 +263,16 @@ skip it.
 
 #### 6. Diffing package versions
 
-`diff-packages` compares the package versions of two releases, without any vulnerability
-data. It takes, for each side, a directory of the `*_packages.txt` files published next to
-every image, OEM and sysext (e.g. `https://stable.release.flatcar-linux.net/amd64-usr/current/`),
-a single such file, or an SPDX SBOM:
+`diff-packages` compares the `*_packages.txt` files published next to every image, OEM and
+sysext (e.g. `https://stable.release.flatcar-linux.net/amd64-usr/current/`) of two
+releases, downloaded into two directories:
 
 ```console
-./bin/flatcar-vex diff-packages --old ./4757.2.3 --new ./4757.2.4 --format markdown
+./bin/flatcar-vex diff-packages --old ./4757.2.3 --new ./4757.2.4
 ```
 
-Each package lands in `added`, `removed`, `updated` or `downgraded`, by Portage's version
-order (so `1.0_rc1` to `1.0` is an update), and identical changes across components share
-one row. Comparing the amd64 and arm64 directories of one release shows the differences
-between the architectures. `--format json` is the default, and `-o` works as in `generate`.
+It writes JSON with one entry per component and package that was `added`, `removed`,
+`updated` or `downgraded`, by Portage's version order (so `1.0_rc1` to `1.0` is an update).
 
 #### Putting it together
 

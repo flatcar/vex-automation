@@ -1,7 +1,7 @@
 // Package diff compares the findings of two Flatcar releases, classifying
 // each (vulnerability, package) pair as fixed, removed, introduced, still
 // affected or needing review, and drafts the "Security fixes" release
-// notes. It also compares their package versions. See README.md.
+// notes. See README.md.
 package diff
 
 import (
