@@ -56,6 +56,10 @@ Follow-up review regressions also cover slash-separated repeated package names,
 explicit `CVE-... in ...` scope clauses, standard evidence URLs for mirrors and
 missing duplicate metadata. One shared report decoder requires `dupe_of` at both
 input boundaries while accepting an explicit `null`. These fixes add no requests.
+Transport regressions additionally reproduce automatic GET replay and redirects
+bypassing the request budget. Sync now uses fresh HTTP/1 connections and rejects
+redirects. This trades an extra TLS handshake per request for strict no-retry
+behavior; cache reuse remains the primary way to avoid upstream work.
 
 ## Remaining tradeoffs and acceptance
 

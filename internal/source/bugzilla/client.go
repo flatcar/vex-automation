@@ -40,8 +40,18 @@ func (c *Client) Fetch(ctx context.Context, names []string) (Snapshot, error) {
 	}
 	slices.Sort(snapshot.Packages)
 	snapshot.Packages = slices.Compact(snapshot.Packages)
-	// Stop on overload or transport failure instead of amplifying upstream load.
-	client := &http.Client{Timeout: 45 * time.Second}
+	// Fresh HTTP/1 connections prevent net/http from replaying failed GETs.
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	client := &http.Client{
+		Timeout: 45 * time.Second,
+		Transport: &http.Transport{
+			Proxy:             http.ProxyFromEnvironment,
+			DisableKeepAlives: true,
+			Protocols:         protocols,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 	bugs, err := c.search(ctx, client, base, snapshot.Packages)
 	if err != nil {
 		return Snapshot{}, err

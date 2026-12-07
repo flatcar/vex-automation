@@ -138,6 +138,49 @@ func TestFetchStopsOnUpstreamFailure(t *testing.T) {
 	}
 }
 
+func TestFetchRejectsRedirects(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path == "/rest/bug" {
+			http.Redirect(w, r, "/redirected", http.StatusFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"bugs":[]}`))
+	}))
+	defer server.Close()
+	_, err := (&Client{BaseURL: server.URL}).Fetch(t.Context(), []string{"sys-fs/fuse"})
+	if err == nil || requests.Load() != 1 || !strings.Contains(err.Error(), "HTTP 302") {
+		t.Fatalf("redirect bypassed request pacing: requests=%d error=%v", requests.Load(), err)
+	}
+}
+
+func TestFetchDoesNotReplayFailedRequests(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			_ = json.NewEncoder(w).Encode(map[string]any{"bugs": []Bug{testBug(123, "sys-fs/fuse: issue")}})
+		case 2:
+			connection, _, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Errorf("hijacking failed request: %v", err)
+				return
+			}
+			if err := connection.Close(); err != nil {
+				t.Errorf("closing failed request: %v", err)
+			}
+		default:
+			_, _ = w.Write([]byte(`{"bugs":[]}`))
+		}
+	}))
+	defer server.Close()
+	_, err := (&Client{BaseURL: server.URL, interval: time.Nanosecond}).Fetch(t.Context(), []string{"sys-fs/fuse"})
+	if err == nil || requests.Load() != 2 {
+		t.Fatalf("failed request was replayed: requests=%d error=%v", requests.Load(), err)
+	}
+}
+
 func TestFetchPacesRequestsAndCancelsWait(t *testing.T) {
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

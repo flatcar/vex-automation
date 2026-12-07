@@ -19,6 +19,9 @@ request, a maximum of 100 requests and a cumulative 16 MiB response budget.
 The CLI also defaults to a 15-minute timeout. Errors, including 429/503 and
 transport failures, stop the sync without automatic retries. `Retry-After` is
 included in HTTP errors; the client does not sleep and retry the overloaded API.
+Fresh HTTP/1 connections prevent implicit transport retries; redirects are errors,
+so configure the final base URL. This costs one TLS handshake per HTTPS request,
+but prevents hidden requests outside the pacing and request budget.
 
 An existing source-matching snapshot covering the requested inventory is reused
 for 24 hours by default, with **zero requests**, unless `--max-age=0` is given.
