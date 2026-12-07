@@ -58,3 +58,10 @@ func TestComparePackagesRejectsUnparseableVersions(t *testing.T) {
 		t.Fatalf("err = %v, want it to name a/b", err)
 	}
 }
+
+func TestComparePackagesWithNilRelease(t *testing.T) {
+	changes, err := ComparePackages(nil, map[string]sbom.Document{"image": ebuilds("a/b@1")})
+	if err != nil || len(changes) != 1 || changes[0].Kind != "added" {
+		t.Fatalf("changes = %v, err %v", changes, err)
+	}
+}

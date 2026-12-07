@@ -100,7 +100,8 @@ func newest(versions []string) (string, error) {
 }
 
 func union[V any](a, b map[string]V) map[string]V {
-	keys := maps.Clone(a)
+	keys := map[string]V{}
+	maps.Copy(keys, a)
 	maps.Copy(keys, b)
 	return keys
 }
