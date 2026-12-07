@@ -218,6 +218,13 @@ func TestSnapshotValidation(t *testing.T) {
 		mutate func(*Snapshot)
 	}{
 		{"legacy schema", func(s *Snapshot) { s.SchemaVersion = 1 }},
+		{"malformed base URL", func(s *Snapshot) { s.BaseURL = "http://[" }},
+		{"empty base URL", func(s *Snapshot) { s.BaseURL = "" }},
+		{"missing URL host", func(s *Snapshot) { s.BaseURL = "https:///gentoo" }},
+		{"unsupported URL scheme", func(s *Snapshot) { s.BaseURL = "ftp://example.org" }},
+		{"URL user information", func(s *Snapshot) { s.BaseURL = "https://reader@example.org" }},
+		{"URL query", func(s *Snapshot) { s.BaseURL = "https://example.org?format=json" }},
+		{"URL fragment", func(s *Snapshot) { s.BaseURL = "https://example.org#fragment" }},
 		{"missing package scope", func(s *Snapshot) { s.Packages = nil }},
 		{"invalid package scope", func(s *Snapshot) { s.Packages = []string{"not a package"} }},
 		{"missing fetch time", func(s *Snapshot) { s.Fetched = time.Time{} }},
