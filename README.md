@@ -361,7 +361,7 @@ and cargo modules compiled into binaries, which package lists do not have, order
 (the Go standard library and toolchain by Go's own release order). An SBOM and a package
 list do not list the same ebuilds, so if the releases have different files for a component,
 only the kinds both have are compared, with a warning; with none in common (a package list
-against an SBOM), only ebuilds are:
+against an SBOM), only ebuilds are. Comparing the production image SBOMs of two releases:
 
 ```console
 $ ./bin/flatcar-vex diff-packages --format markdown \
