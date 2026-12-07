@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -46,20 +47,24 @@ detected with Portage's version order, so 1.0_rc1 -> 1.0 is an update.`,
 
 // loadPackageLists loads every "<component>_packages.txt" file of dir.
 func loadPackageLists(dir string) (map[string]sbom.Document, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*_packages.txt"))
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
-	if len(files) == 0 {
-		return nil, fmt.Errorf("no *_packages.txt file in %q", dir)
-	}
 	components := map[string]sbom.Document{}
-	for _, file := range files {
-		doc, err := sbom.LoadPackageList(file)
+	for _, entry := range entries {
+		component, found := strings.CutSuffix(entry.Name(), "_packages.txt")
+		if !found {
+			continue
+		}
+		doc, err := sbom.LoadPackageList(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			return nil, err
 		}
-		components[strings.TrimSuffix(filepath.Base(file), "_packages.txt")] = doc
+		components[component] = doc
+	}
+	if len(components) == 0 {
+		return nil, fmt.Errorf("no *_packages.txt file in %q", dir)
 	}
 	return components, nil
 }

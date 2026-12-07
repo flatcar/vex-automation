@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -22,7 +23,13 @@ func execDiffPackages(t *testing.T, oldDir, newDir string) (string, error) {
 }
 
 func TestDiffPackagesCmd(t *testing.T) {
-	oldDir, newDir := t.TempDir(), t.TempDir()
+	dir := t.TempDir()
+	oldDir, newDir := filepath.Join(dir, "release[old]"), filepath.Join(dir, "new")
+	for _, d := range []string{oldDir, newDir} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-255.4::coreos-overlay\n")
 	writeTestFile(t, filepath.Join(oldDir, "oem-old_packages.txt"), "app-misc/legacy-1::coreos-overlay\n")
 	writeTestFile(t, filepath.Join(oldDir, "notes.txt"), "not a package list\n")
