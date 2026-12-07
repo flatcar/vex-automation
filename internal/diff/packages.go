@@ -9,12 +9,13 @@ import (
 
 	"github.com/flatcar/vex-automation/internal/portage"
 	"github.com/flatcar/vex-automation/internal/sbom"
+	"golang.org/x/mod/semver"
 )
 
 // PackageChange is one package that changed in one component. Old and New
 // list every version, as a package can be installed in several slots. Kind
 // is "added", "removed", "updated" or "downgraded" (the newest version went
-// down by Portage's order).
+// down, by Portage's order for ebuilds and semver for modules).
 type PackageChange struct {
 	Component string   `json:"component"`
 	Package   string   `json:"package"`
@@ -23,22 +24,22 @@ type PackageChange struct {
 	New       []string `json:"new"`
 }
 
-// ComparePackages compares the ebuild versions of two releases, given as
-// documents per component (e.g. "oem-azure"). A component missing on one
-// side counts as empty.
+// ComparePackages compares the ebuild, golang and cargo versions of two
+// releases, given as documents per component (e.g. "oem-azure"). A
+// component missing on one side counts as empty.
 func ComparePackages(oldComponents, newComponents map[string]sbom.Document) ([]PackageChange, error) {
 	changes := []PackageChange{}
 	for component := range union(oldComponents, newComponents) {
-		oldVersions := ebuildVersions(oldComponents[component])
-		newVersions := ebuildVersions(newComponents[component])
-		for name := range union(oldVersions, newVersions) {
-			kind, err := changeKind(oldVersions[name], newVersions[name])
+		oldPackages := installedPackages(oldComponents[component])
+		newPackages := installedPackages(newComponents[component])
+		for name := range union(oldPackages, newPackages) {
+			kind, err := changeKind(oldPackages[name], newPackages[name])
 			if err != nil {
 				return nil, fmt.Errorf("comparing versions of %s: %w", name, err)
 			}
 			if kind != "" {
 				changes = append(changes, PackageChange{component, name, kind,
-					append([]string{}, oldVersions[name]...), append([]string{}, newVersions[name]...)})
+					append([]string{}, oldPackages[name].versions...), append([]string{}, newPackages[name].versions...)})
 			}
 		}
 	}
@@ -48,48 +49,62 @@ func ComparePackages(oldComponents, newComponents map[string]sbom.Document) ([]P
 	return changes, nil
 }
 
+// installed is the sorted versions of one package in one component.
+type installed struct {
+	ecosystem sbom.Ecosystem
+	versions  []string
+}
+
 // changeKind returns "" if the versions are the same.
-func changeKind(oldVersions, newVersions []string) (string, error) {
+func changeKind(oldPackage, newPackage installed) (string, error) {
 	switch {
-	case slices.Equal(oldVersions, newVersions):
+	case slices.Equal(oldPackage.versions, newPackage.versions):
 		return "", nil
-	case len(oldVersions) == 0:
+	case len(oldPackage.versions) == 0:
 		return "added", nil
-	case len(newVersions) == 0:
+	case len(newPackage.versions) == 0:
 		return "removed", nil
 	}
-	oldNewest, err := newest(oldVersions)
+	compare := portage.Compare
+	if newPackage.ecosystem != sbom.Ebuild {
+		compare = compareSemver
+	}
+	oldNewest, err := newest(oldPackage.versions, compare)
 	if err != nil {
 		return "", err
 	}
-	newNewest, err := newest(newVersions)
+	newNewest, err := newest(newPackage.versions, compare)
 	if err != nil {
 		return "", err
 	}
-	if order, _ := portage.Compare(newNewest, oldNewest); order < 0 {
+	if order, _ := compare(newNewest, oldNewest); order < 0 {
 		return "downgraded", nil
 	}
 	return "updated", nil
 }
 
-// ebuildVersions maps each ebuild's full name to its sorted versions.
-func ebuildVersions(doc sbom.Document) map[string][]string {
-	versions := map[string][]string{}
-	for _, pkg := range doc.Ebuilds {
-		versions[pkg.FullName()] = append(versions[pkg.FullName()], pkg.Version)
+// installedPackages maps each package's full name to its versions.
+func installedPackages(doc sbom.Document) map[string]installed {
+	packages := map[string]installed{}
+	for _, pkg := range slices.Concat(doc.Ebuilds, doc.Modules) {
+		p := packages[pkg.FullName()]
+		p.ecosystem = pkg.Ecosystem
+		p.versions = append(p.versions, pkg.Version)
+		packages[pkg.FullName()] = p
 	}
-	for name, list := range versions {
-		slices.Sort(list)
-		versions[name] = slices.Compact(list)
+	for name, p := range packages {
+		slices.Sort(p.versions)
+		p.versions = slices.Compact(p.versions)
+		packages[name] = p
 	}
-	return versions
+	return packages
 }
 
-// newest returns the highest of versions by Portage order.
-func newest(versions []string) (string, error) {
+// newest returns the highest of versions by compare's order.
+func newest(versions []string, compare func(a, b string) (int, error)) (string, error) {
 	highest := versions[0]
 	for _, version := range versions {
-		order, err := portage.Compare(version, highest)
+		order, err := compare(version, highest)
 		if err != nil {
 			return "", err
 		}
@@ -98,6 +113,12 @@ func newest(versions []string) (string, error) {
 		}
 	}
 	return highest, nil
+}
+
+// compareSemver orders golang and cargo module versions, with or without
+// the "v" prefix. A version that is not semver sorts below all others.
+func compareSemver(a, b string) (int, error) {
+	return semver.Compare("v"+strings.TrimPrefix(a, "v"), "v"+strings.TrimPrefix(b, "v")), nil
 }
 
 func union[V any](a, b map[string]V) map[string]V {

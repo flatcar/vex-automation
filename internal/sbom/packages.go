@@ -7,17 +7,19 @@ import (
 	"strings"
 )
 
-// packageListLine matches "category/name-version::repository". The version
+// packageListLine matches "category/name-version", optionally followed by
+// "::repository" as in Flatcar's package lists. The version
 // follows Portage's grammar (see portage.versionPattern), so a name with a
 // hyphen and digits, such as "media-fonts/font-adobe-100dpi-1.0.4", is
 // split at the right hyphen.
 var packageListLine = regexp.MustCompile(
-	`^([^/\s]+)/(\S+?)-(\d+(?:\.\d+)*[a-z]?(?:_(?:pre|p|beta|alpha|rc)\d*)*(?:-r\d+)?)::\S+$`,
+	`^([^/\s]+)/(\S+?)-(\d+(?:\.\d+)*[a-z]?(?:_(?:pre|p|beta|alpha|rc)\d*)*(?:-r\d+)?)(?:::\S+)?$`,
 )
 
 // LoadPackageList reads a "*_packages.txt" file that Flatcar publishes
 // next to each image, OEM and sysext, one "category/name-version::repo" per
-// line. It only lists ebuilds, without purls or golang/cargo modules.
+// line. The "::repo" part is optional, so the output of "qlist -Iv" works
+// too. It only lists ebuilds, without purls or golang/cargo modules.
 func LoadPackageList(path string) (Document, error) {
 	raw, err := os.ReadFile(path) //nolint:gosec // path is a CLI flag.
 	if err != nil {
@@ -32,7 +34,7 @@ func LoadPackageList(path string) (Document, error) {
 		}
 		groups := packageListLine.FindStringSubmatch(line)
 		if groups == nil {
-			return Document{}, fmt.Errorf("package list %q, line %d: %q is not category/name-version::repository", path, i+1, line)
+			return Document{}, fmt.Errorf("package list %q, line %d: %q is not category/name-version[::repository]", path, i+1, line)
 		}
 		doc.Ebuilds = append(doc.Ebuilds, Package{Ecosystem: Ebuild, Category: groups[1], Name: groups[2], Version: groups[3]})
 	}

@@ -13,15 +13,22 @@ import (
 )
 
 func newDiffPackagesCmd() *cobra.Command {
-	var oldDir, newDir, outPath, format string
+	var oldPath, newPath, outPath, format string
 	var ignoreMissing, allPackages bool
 	cmd := &cobra.Command{
 		Use:   "diff-packages",
 		Short: "Compare the package versions of two releases",
-		Long: `diff-packages compares the "*_packages.txt" files Flatcar publishes next to
-each image, OEM and sysext of two releases, and reports every package that
-was added, removed, updated or downgraded, per component. Downgrades are
-detected with Portage's version order, so 1.0_rc1 -> 1.0 is an update.
+		Long: `diff-packages compares the packages of two releases and reports every
+package that was added, removed, updated or downgraded, per component.
+Downgrades are detected with Portage's version order, so 1.0_rc1 -> 1.0 is
+an update, and with semver for golang and cargo modules.
+
+--old and --new are each a directory or a single file. A directory is read
+for the "<component>_packages.txt" files Flatcar publishes next to each
+image, OEM and sysext, and "<component>_sbom.json" SPDX SBOMs; both files of
+one component are merged. A single file is an SPDX SBOM if its name ends in
+".json", else a package list ("category/name-version" per line, as written
+by "qlist -Iv"). Two single files are compared as the same component.
 
 --format json (the default) lists every change per component. --format
 markdown writes a human-readable report in the style of package-helpers'
@@ -33,13 +40,16 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 			if format != "json" && format != "markdown" {
 				return fmt.Errorf("--format must be json or markdown, got %q", format)
 			}
-			oldComponents, err := loadPackageLists(oldDir)
+			oldComponents, err := loadComponents(oldPath)
 			if err != nil {
 				return err
 			}
-			newComponents, err := loadPackageLists(newDir)
+			newComponents, err := loadComponents(newPath)
 			if err != nil {
 				return err
+			}
+			if isFile(oldPath) && isFile(newPath) {
+				oldComponents = map[string]sbom.Document{componentName(newPath): oldComponents[componentName(oldPath)]}
 			}
 			removed := onlyIn(oldComponents, newComponents, ignoreMissing)
 			added := onlyIn(newComponents, oldComponents, ignoreMissing)
@@ -56,8 +66,8 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 			return writeOutput(cmd, outPath, []byte(diff.FormatPackageChanges(changes, removed, added)))
 		},
 	}
-	cmd.Flags().StringVar(&oldDir, "old", "", "directory with the package lists of the previous release (required)")
-	cmd.Flags().StringVar(&newDir, "new", "", "directory with the package lists of the new release (required)")
+	cmd.Flags().StringVar(&oldPath, "old", "", "directory, package list or SBOM of the previous release (required)")
+	cmd.Flags().StringVar(&newPath, "new", "", "directory, package list or SBOM of the new release (required)")
 	cmd.Flags().StringVarP(&outPath, "output", "o", "", "output file path (default: stdout)")
 	cmd.Flags().StringVar(&format, "format", "json", "output format: json or markdown")
 	cmd.Flags().BoolVar(&ignoreMissing, "ignore-missing-components", false, "only compare components that both releases have")
@@ -67,28 +77,59 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 	return cmd
 }
 
-// loadPackageLists loads every "<component>_packages.txt" file of dir.
-func loadPackageLists(dir string) (map[string]sbom.Document, error) {
-	entries, err := os.ReadDir(dir)
+// loadComponents loads path as described in the diff-packages help, by
+// component name.
+func loadComponents(path string) (map[string]sbom.Document, error) {
+	if isFile(path) {
+		doc, err := loadComponentFile(path)
+		return map[string]sbom.Document{componentName(path): doc}, err
+	}
+	entries, err := os.ReadDir(path)
 	if err != nil {
 		return nil, err
 	}
 	components := map[string]sbom.Document{}
 	for _, entry := range entries {
-		component, found := strings.CutSuffix(entry.Name(), "_packages.txt")
-		if !found {
+		if !strings.HasSuffix(entry.Name(), "_packages.txt") && !strings.HasSuffix(entry.Name(), "_sbom.json") {
 			continue
 		}
-		doc, err := sbom.LoadPackageList(filepath.Join(dir, entry.Name()))
+		doc, err := loadComponentFile(filepath.Join(path, entry.Name()))
 		if err != nil {
 			return nil, err
 		}
-		components[component] = doc
+		component := components[componentName(entry.Name())]
+		component.Ebuilds = append(component.Ebuilds, doc.Ebuilds...)
+		component.Modules = append(component.Modules, doc.Modules...)
+		components[componentName(entry.Name())] = component
 	}
 	if len(components) == 0 {
-		return nil, fmt.Errorf("no *_packages.txt file in %q", dir)
+		return nil, fmt.Errorf("no *_packages.txt or *_sbom.json file in %q", path)
 	}
 	return components, nil
+}
+
+func loadComponentFile(path string) (sbom.Document, error) {
+	if strings.HasSuffix(path, ".json") {
+		return sbom.Load(path)
+	}
+	return sbom.LoadPackageList(path)
+}
+
+// componentName returns the component a file describes, e.g. "oem-azure"
+// for "oem-azure_packages.txt", or the file name without extension.
+func componentName(path string) string {
+	name := filepath.Base(path)
+	for _, suffix := range []string{"_packages.txt", "_sbom.json", filepath.Ext(name)} {
+		if component, found := strings.CutSuffix(name, suffix); found && component != "" {
+			return component
+		}
+	}
+	return name
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 // onlyIn returns the components of a that b does not have, sorted. With

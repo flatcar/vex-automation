@@ -81,3 +81,38 @@ func TestDiffPackagesCmdMarkdown(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestDiffPackagesCmdReadsSBOMsAndSingleFiles(t *testing.T) {
+	dir := t.TempDir()
+	oldDir, newDir := filepath.Join(dir, "old"), filepath.Join(dir, "new")
+	for _, d := range []string{oldDir, newDir} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-255.4::coreos-overlay\n")
+	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_sbom.json"), sbomJSON("old", "pkg:golang/example.com/mod@v1.9.0"))
+	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-256.1::coreos-overlay\n")
+	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_sbom.json"), sbomJSON("new", "pkg:golang/example.com/mod@v1.10.0"))
+	qlist := filepath.Join(dir, "qlist.txt")
+	writeTestFile(t, qlist, "sys-apps/systemd-255.4\n")
+
+	for _, tc := range []struct {
+		oldPath, newPath, want string
+	}{
+		{oldDir, newDir, "[{flatcar_production_image example.com/mod updated [v1.9.0] [v1.10.0]} {flatcar_production_image sys-apps/systemd updated [255.4] [256.1]}]"},
+		{qlist, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "[{flatcar_production_image sys-apps/systemd updated [255.4] [256.1]}]"},
+	} {
+		out, err := execDiffPackages(t, tc.oldPath, tc.newPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var changes []diff.PackageChange
+		if err := json.Unmarshal([]byte(out), &changes); err != nil {
+			t.Fatalf("output is not JSON: %v\n%s", err, out)
+		}
+		if got := fmt.Sprint(changes); got != tc.want {
+			t.Errorf("%s vs %s: changes = %s, want %s", tc.oldPath, tc.newPath, got, tc.want)
+		}
+	}
+}

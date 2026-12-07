@@ -92,3 +92,28 @@ func TestFormatPackageChanges(t *testing.T) {
 		t.Fatalf("empty report = %q", got)
 	}
 }
+
+func TestComparePackagesOrdersModulesBySemver(t *testing.T) {
+	modules := func(versions ...string) sbom.Document {
+		var doc sbom.Document
+		for i, v := range versions {
+			ecosystem := []sbom.Ecosystem{sbom.Golang, sbom.Golang, sbom.Cargo}[i]
+			doc.Modules = append(doc.Modules, sbom.Package{Ecosystem: ecosystem, Name: fmt.Sprintf("m%d", i), Version: v})
+		}
+		return doc
+	}
+	changes, err := ComparePackages(
+		map[string]sbom.Document{"image": modules("v1.9.0", "v1.10.0", "1.9.0")},
+		map[string]sbom.Document{"image": modules("v1.10.0", "v1.9.0", "1.10.0")},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range changes {
+		got = append(got, c.Package+" "+c.Kind)
+	}
+	if want := "[m0 updated m1 downgraded m2 updated]"; fmt.Sprint(got) != want {
+		t.Fatalf("changes = %v, want %s", got, want)
+	}
+}
