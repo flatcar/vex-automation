@@ -108,6 +108,13 @@ All 28 CLI comparisons against that baseline were unchanged, including source
 provenance. A subsequent regression reproduces conflicting CVE sets in duplicate
 chains; that correction intentionally retains a Gentoo fallback instead of
 inheriting ambiguous CVEs.
+A second reuse pass prepares direct CVE sets once for all duplicate-chain walks
+and uses standard-library slice concatenation for supporting evidence. Two
+million generated report identities agreed with the preceding implementation;
+the temporary differential test was then removed.
+Cache lookup and fetching now share the normalized source URL, including an
+explicitly empty override. A cancelled-context regression confirms that this
+default-source case reuses a fresh cache rather than attempting a refresh.
 
 An existing 2026-12-02 snapshot of 16,668 reports was reused for an entirely
 offline corpus replay. Emulating the documented substring search for the 336

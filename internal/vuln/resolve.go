@@ -1,32 +1,36 @@
 package vuln
 
-import "github.com/flatcar/vex-automation/internal/sbom"
+import (
+	"slices"
+
+	"github.com/flatcar/vex-automation/internal/sbom"
+)
 
 // Resolve attaches package-only candidates to evaluated findings for the exact
 // same vulnerability and installed package. Uncovered candidates stay uncertain.
 func Resolve(findings []Finding) []Finding {
-	type key struct {
-		id  string
-		pkg sbom.Package
+	type findingIdentity struct {
+		vulnerabilityID  string
+		installedPackage sbom.Package
 	}
-	evaluated := map[key]bool{}
-	candidates := map[key][]Reference{}
+	evaluated := map[findingIdentity]bool{}
+	supportingEvidence := map[findingIdentity][]Reference{}
 	for _, finding := range findings {
-		k := key{finding.CVE, finding.Package}
+		identity := findingIdentity{finding.CVE, finding.Package}
 		if finding.Candidate {
-			candidates[k] = append(candidates[k], ReferencesOf(finding)...)
+			supportingEvidence[identity] = append(supportingEvidence[identity], ReferencesOf(finding)...)
 		} else {
-			evaluated[k] = true
+			evaluated[identity] = true
 		}
 	}
 	result := make([]Finding, 0, len(findings))
 	for _, finding := range findings {
-		k := key{finding.CVE, finding.Package}
-		if finding.Candidate && evaluated[k] {
+		identity := findingIdentity{finding.CVE, finding.Package}
+		if finding.Candidate && evaluated[identity] {
 			continue
 		}
-		if !finding.Candidate && len(candidates[k]) > 0 {
-			finding.References = append(append([]Reference{}, finding.References...), candidates[k]...)
+		if !finding.Candidate && len(supportingEvidence[identity]) > 0 {
+			finding.References = slices.Concat(finding.References, supportingEvidence[identity])
 		}
 		result = append(result, finding)
 	}

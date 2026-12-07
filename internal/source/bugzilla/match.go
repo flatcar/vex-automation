@@ -56,10 +56,19 @@ func (snapshot Snapshot) Prepare() Matcher {
 		if reason != "" {
 			matcher.Unresolved = append(matcher.Unresolved, Unresolved{bug.ID, reason})
 		}
-		reportsByID[bug.ID] = report{
+		prepared := report{
 			bug:         bug,
 			packageName: qualifiedName,
 		}
+		// Duplicate chains reuse these normalized aliases instead of parsing again.
+		for _, alias := range bug.Alias {
+			if cveAlias.MatchString(alias) {
+				prepared.vulnerabilityIDs = append(prepared.vulnerabilityIDs, alias)
+			}
+		}
+		slices.Sort(prepared.vulnerabilityIDs)
+		prepared.vulnerabilityIDs = slices.Compact(prepared.vulnerabilityIDs)
+		reportsByID[bug.ID] = prepared
 	}
 
 	for _, bug := range snapshot.Bugs {
@@ -117,14 +126,7 @@ func reportCVEs(start report, reportsByID map[int]report) []string {
 	var cves []string
 	for {
 		visitedBugIDs[current.bug.ID] = true
-		var currentCVEs []string
-		for _, alias := range current.bug.Alias {
-			if cveAlias.MatchString(alias) {
-				currentCVEs = append(currentCVEs, alias)
-			}
-		}
-		slices.Sort(currentCVEs)
-		currentCVEs = slices.Compact(currentCVEs)
+		currentCVEs := current.vulnerabilityIDs
 		if len(currentCVEs) > 0 {
 			if len(cves) > 0 && !slices.Equal(cves, currentCVEs) {
 				return nil

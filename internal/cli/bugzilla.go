@@ -53,6 +53,10 @@ func runSyncBugzilla(cmd *cobra.Command, options syncBugzillaOptions) error {
 	if options.timeout < 0 || options.maxAge < 0 || options.output == "" {
 		return fmt.Errorf("--timeout and --max-age must be >= 0; --output must not be empty")
 	}
+	options.baseURL = strings.TrimRight(options.baseURL, "/")
+	if options.baseURL == "" {
+		options.baseURL = bugzilla.DefaultBaseURL
+	}
 	// Search the union once, not separately for each release of a diff.
 	var packages []sbom.Package
 	for _, path := range options.sbomPaths {
@@ -74,7 +78,7 @@ func runSyncBugzilla(cmd *cobra.Command, options syncBugzillaOptions) error {
 		}
 		cacheAge := time.Since(cachedSnapshot.Fetched)
 		cacheIsFresh := cacheAge >= 0 && cacheAge < options.maxAge
-		sourceMatches := cachedSnapshot.BaseURL == strings.TrimRight(options.baseURL, "/")
+		sourceMatches := cachedSnapshot.BaseURL == options.baseURL
 		if cacheErr == nil && sourceMatches && cacheIsFresh {
 			missingNames := cachedSnapshot.MissingPackages(searchNames)
 			if len(missingNames) == 0 {

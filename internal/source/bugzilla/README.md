@@ -82,7 +82,8 @@ snapshot; `search` owns batching, pacing and the shared budget; `searchPage` own
 one HTTP exchange. Storage and cache merging are in `snapshot.go`.
 
 In `match.go`, `packageFromSummary` separates title structure, the Gentoo atom
-and ambiguous description scope. `Prepare` resolves vulnerability identities;
+and ambiguous description scope. `Prepare` normalizes each report's direct CVEs
+once and reuses them while resolving duplicate identities;
 `Match` only binds those prepared identities to installed packages. Version
 inference, incremental sync and maintainer-decision import remain outside this
 implementation.

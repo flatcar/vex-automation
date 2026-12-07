@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"log"
 	"log/slog"
@@ -31,6 +32,31 @@ func writeBugzillaSnapshot(t *testing.T, path string) {
 		}}
 	if err := snapshot.Save(path); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSyncBugzillaDefaultSourceReusesCache(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	path := filepath.Join(t.TempDir(), "bugzilla.json")
+	writeBugzillaSnapshot(t, path)
+	for _, baseURL := range []string{"", "///"} {
+		t.Run("base-url="+baseURL, func(t *testing.T) {
+			// Cancellation makes an accidental network refresh fail before HTTP.
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			cmd := NewRootCmd()
+			cmd.SetContext(ctx)
+			var output bytes.Buffer
+			cmd.SetOut(&output)
+			cmd.SetErr(&bytes.Buffer{})
+			cmd.SetArgs([]string{"sync-bugzilla", "--sbom", fixture.newSBOM, "--base-url", baseURL, "--output", path})
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(output.String(), "no requests") {
+				t.Fatalf("default source cache was not reused: %s", output.String())
+			}
+		})
 	}
 }
 
