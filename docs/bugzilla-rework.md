@@ -27,6 +27,7 @@ Moving the same complexity into more helpers or files does not meet that goal.
 | Upstream pressure | Sequential requests, five-second pauses, 100-request and 16 MiB cumulative limits; stop on errors without retries |
 | Unused data | Remove comments, unused metadata and their custom JSON validation |
 | Parser sprawl | Remove `summary.go` and its English-grammar heuristics; keep an explicit, narrower prefix contract |
+| Dense, hard-to-read code | Make acquisition stages and parser decisions explicit in the existing files; use descriptive names and explain API/evidence rules beside the code |
 | Repeated work | Prepare report identities once for diagnostics, duplicates and both diff sides |
 | Duplicate indexing | Share the existing SBOM-domain ebuild index with GLSA, retaining installed versions |
 | Duplicate scope checks | Share snapshot inventory lookup between cache extension and offline input validation |
@@ -66,7 +67,8 @@ redirects. This trades an extra TLS handshake per request for strict no-retry
 behavior; cache reuse remains the primary way to avoid upstream work.
 Search now explicitly selects Bugzilla's OR operator instead of its AND default.
 Alias-free duplicates inherit CVEs only after checking their complete
-same-package chain; direct aliases survive inconsistent duplicate metadata.
+same-package chain. Conflicting nonempty CVE sets retain the original Gentoo
+identity; direct aliases survive inconsistent duplicate metadata.
 
 ## Remaining tradeoffs and acceptance
 
@@ -98,6 +100,14 @@ findings/status/evidence separately from intentionally changed provenance.
 Other output normalization removes only timestamps and their canonical document ID.
 The reusable harness is in ignored `local-scripts/compare-bugzilla-cleanup.py`,
 with artifacts under `.local/bugzilla-rework/`.
+
+The readability-only pass uses published `e6e5945` as a separate behavior baseline.
+Before removing its temporary differential test, the old and reorganized parsers
+agreed on package names and diagnostic reasons for two million generated titles.
+All 28 CLI comparisons against that baseline were unchanged, including source
+provenance. A subsequent regression reproduces conflicting CVE sets in duplicate
+chains; that correction intentionally retains a Gentoo fallback instead of
+inheriting ambiguous CVEs.
 
 An existing 2026-12-02 snapshot of 16,668 reports was reused for an entirely
 offline corpus replay. Emulating the documented substring search for the 336

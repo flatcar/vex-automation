@@ -67,8 +67,9 @@ Evidence uses the source installation's standard `show_bug.cgi` URL, retaining
 Gentoo's existing short links for the default source.
 Alias-free duplicates may inherit CVEs only along a same-package chain present
 in the snapshot. The whole chain is checked before inheritance; missing,
-ambiguous or cyclic targets retain the fallback. Direct CVE aliases remain
-evidence even when a report's duplicate metadata is inconsistent.
+ambiguous or cyclic targets, and conflicting CVE sets, retain the fallback.
+Direct CVE aliases remain evidence even when a report's duplicate metadata is
+inconsistent.
 
 The shared `vuln.Resolve` attaches supporting references to evaluated findings
 for the same CVE and exact installed package without weakening GLSA verdicts.
@@ -76,6 +77,12 @@ Other candidates remain `under_investigation` and cannot become security-fix
 changelog entries. Missing reports never establish a fix. Historical candidates
 can persist until evaluated evidence resolves them.
 
-`client.go` owns scoped HTTP searches, `snapshot.go` owns storage/validation,
-and `match.go` owns preparation and matching. Version inference, incremental
-sync and maintainer-decision import remain outside this implementation.
+Read acquisition top-down: `Fetch` validates the inventory and assembles the
+snapshot; `search` owns batching, pacing and the shared budget; `searchPage` owns
+one HTTP exchange. Storage and cache merging are in `snapshot.go`.
+
+In `match.go`, `packageFromSummary` separates title structure, the Gentoo atom
+and ambiguous description scope. `Prepare` resolves vulnerability identities;
+`Match` only binds those prepared identities to installed packages. Version
+inference, incremental sync and maintainer-decision import remain outside this
+implementation.

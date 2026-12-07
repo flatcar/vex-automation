@@ -37,7 +37,8 @@ type Bug struct {
 }
 
 // UnmarshalJSON distinguishes an absent duplicate link from an explicit null.
-func (b *Bug) UnmarshalJSON(data []byte) error {
+func (bug *Bug) UnmarshalJSON(data []byte) error {
+	// A plain copy of the type avoids recursively invoking this decoder.
 	type bugFields Bug
 	var decoded struct {
 		bugFields
@@ -49,8 +50,8 @@ func (b *Bug) UnmarshalJSON(data []byte) error {
 	if len(decoded.DuplicateOf) == 0 {
 		return fmt.Errorf("bugzilla: report %d is missing dupe_of", decoded.ID)
 	}
-	*b = Bug(decoded.bugFields)
-	return json.Unmarshal(decoded.DuplicateOf, &b.DuplicateOf)
+	*bug = Bug(decoded.bugFields)
+	return json.Unmarshal(decoded.DuplicateOf, &bug.DuplicateOf)
 }
 
 // Snapshot records successful title searches for an explicit package inventory.
@@ -64,54 +65,60 @@ type Snapshot struct {
 }
 
 // Validate rejects legacy, unscoped or unusable inputs.
-func (s Snapshot) Validate() error {
-	if s.SchemaVersion != 2 {
+func (snapshot Snapshot) Validate() error {
+	if snapshot.SchemaVersion != 2 {
 		return fmt.Errorf("bugzilla: snapshot schema must be 2; rerun sync-bugzilla with --sbom")
 	}
-	if err := validateBaseURL(s.BaseURL); err != nil {
+	if err := validateBaseURL(snapshot.BaseURL); err != nil {
 		return err
 	}
-	if s.Fetched.IsZero() || len(s.Packages) == 0 || s.Bugs == nil {
+	if snapshot.Fetched.IsZero() || len(snapshot.Packages) == 0 || snapshot.Bugs == nil {
 		return fmt.Errorf("bugzilla: missing fetch time, package scope or reports")
 	}
-	for _, name := range s.Packages {
+	for _, name := range snapshot.Packages {
 		if !packageName.MatchString(name) {
 			return fmt.Errorf("bugzilla: invalid package scope %q", name)
 		}
 	}
-	return validateBugs(s.Bugs)
+	return validateBugs(snapshot.Bugs)
 }
 
 func validateBaseURL(raw string) error {
 	address, err := url.Parse(raw)
-	if err != nil || address.Host == "" || (address.Scheme != "https" && address.Scheme != "http") ||
-		address.User != nil || address.RawQuery != "" || address.Fragment != "" {
+	if err != nil {
+		return fmt.Errorf("bugzilla: invalid base URL %q", raw)
+	}
+	isHTTP := address.Scheme == "https" || address.Scheme == "http"
+	hasRequestDetails := address.User != nil || address.RawQuery != "" || address.Fragment != ""
+	if address.Host == "" || !isHTTP || hasRequestDetails {
 		return fmt.Errorf("bugzilla: invalid base URL %q", raw)
 	}
 	return nil
 }
 
 func validateBugs(bugs []Bug) error {
-	seen := map[int]bool{}
+	seenBugIDs := map[int]bool{}
 	for _, bug := range bugs {
-		if bug.ID <= 0 || seen[bug.ID] || strings.TrimSpace(bug.Summary) == "" || bug.Alias == nil ||
-			bug.Modified.IsZero() || bug.Product != Product || bug.Component != Component {
+		invalidID := bug.ID <= 0 || seenBugIDs[bug.ID]
+		hasMetadata := strings.TrimSpace(bug.Summary) != "" && bug.Alias != nil && !bug.Modified.IsZero()
+		isSecurityReport := bug.Product == Product && bug.Component == Component
+		if invalidID || !hasMetadata || !isSecurityReport {
 			return fmt.Errorf("bugzilla: invalid, duplicate or incorrectly scoped report %d", bug.ID)
 		}
-		seen[bug.ID] = true
+		seenBugIDs[bug.ID] = true
 	}
 	return nil
 }
 
 // MissingPackages returns inventory names not yet included in the search.
-func (s Snapshot) MissingPackages(names []string) []string {
-	covered := map[string]bool{}
-	for _, name := range s.Packages {
-		covered[name] = true
+func (snapshot Snapshot) MissingPackages(packageNames []string) []string {
+	coveredNames := map[string]bool{}
+	for _, name := range snapshot.Packages {
+		coveredNames[name] = true
 	}
 	var missing []string
-	for _, name := range names {
-		if !covered[name] {
+	for _, name := range packageNames {
+		if !coveredNames[name] {
 			missing = append(missing, name)
 		}
 	}
@@ -120,21 +127,25 @@ func (s Snapshot) MissingPackages(names []string) []string {
 
 // Extend combines a new-package search with a fresh cache from the same source.
 // Retaining the older timestamp prevents refreshing the age of reused records.
-func (s *Snapshot) Extend(previous Snapshot) {
-	s.Packages = append(s.Packages, previous.Packages...)
-	slices.Sort(s.Packages)
-	s.Packages = slices.Compact(s.Packages)
-	seen := map[int]bool{}
-	for _, bug := range s.Bugs {
-		seen[bug.ID] = true
+func (snapshot *Snapshot) Extend(previous Snapshot) {
+	snapshot.Packages = append(snapshot.Packages, previous.Packages...)
+	slices.Sort(snapshot.Packages)
+	snapshot.Packages = slices.Compact(snapshot.Packages)
+
+	// Overlapping searches can return the same bug; the new search wins.
+	currentBugIDs := map[int]bool{}
+	for _, bug := range snapshot.Bugs {
+		currentBugIDs[bug.ID] = true
 	}
 	for _, bug := range previous.Bugs {
-		if !seen[bug.ID] {
-			s.Bugs = append(s.Bugs, bug)
+		if !currentBugIDs[bug.ID] {
+			snapshot.Bugs = append(snapshot.Bugs, bug)
 		}
 	}
-	slices.SortFunc(s.Bugs, func(first, second Bug) int { return first.ID - second.ID })
-	s.Fetched = previous.Fetched
+	slices.SortFunc(snapshot.Bugs, func(first, second Bug) int { return first.ID - second.ID })
+
+	// A new package search must not renew the lifetime of the reused records.
+	snapshot.Fetched = previous.Fetched
 }
 
 // Load validates a snapshot and identifies its exact bytes by SHA-256.
@@ -162,40 +173,42 @@ func Load(path string) (Snapshot, string, error) {
 }
 
 // Save replaces the destination only after a validated snapshot is written.
-func (s Snapshot) Save(path string) error {
-	if err := s.Validate(); err != nil {
+func (snapshot Snapshot) Save(path string) error {
+	if err := snapshot.Validate(); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("creating Bugzilla snapshot directory: %w", err)
 	}
-	file, err := os.CreateTemp(filepath.Dir(path), ".bugzilla-*.json")
+	// Keep the temporary file beside the cache so the final rename stays on
+	// one filesystem and failed refreshes leave the previous snapshot intact.
+	temporaryFile, err := os.CreateTemp(filepath.Dir(path), ".bugzilla-*.json")
 	if err != nil {
 		return fmt.Errorf("creating Bugzilla snapshot: %w", err)
 	}
-	defer func() { _ = os.Remove(file.Name()) }()
-	defer func() { _ = file.Close() }()
-	if err := json.NewEncoder(file).Encode(s); err != nil {
+	defer func() { _ = os.Remove(temporaryFile.Name()) }()
+	defer func() { _ = temporaryFile.Close() }()
+	if err := json.NewEncoder(temporaryFile).Encode(snapshot); err != nil {
 		return fmt.Errorf("encoding Bugzilla snapshot: %w", err)
 	}
-	info, err := file.Stat()
+	writtenFile, err := temporaryFile.Stat()
 	if err != nil {
 		return fmt.Errorf("checking Bugzilla snapshot size: %w", err)
 	}
-	if info.Size() > maxSnapshotBytes {
+	if writtenFile.Size() > maxSnapshotBytes {
 		return fmt.Errorf("bugzilla: snapshot exceeds %d bytes", maxSnapshotBytes)
 	}
-	if old, err := os.Stat(path); err == nil {
-		if err := file.Chmod(old.Mode().Perm()); err != nil {
+	if destination, err := os.Stat(path); err == nil {
+		if err := temporaryFile.Chmod(destination.Mode().Perm()); err != nil {
 			return fmt.Errorf("preserving Bugzilla snapshot permissions: %w", err)
 		}
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("checking Bugzilla snapshot permissions: %w", err)
 	}
-	if err := file.Close(); err != nil {
+	if err := temporaryFile.Close(); err != nil {
 		return fmt.Errorf("closing Bugzilla snapshot: %w", err)
 	}
-	if err := os.Rename(file.Name(), path); err != nil {
+	if err := os.Rename(temporaryFile.Name(), path); err != nil {
 		return fmt.Errorf("replacing Bugzilla snapshot: %w", err)
 	}
 	return nil

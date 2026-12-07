@@ -112,7 +112,7 @@ func TestSearchDownloadBudget(t *testing.T) {
 		_, _ = w.Write([]byte(`{"bugs":[]}`))
 	}))
 	defer server.Close()
-	if _, _, err := searchPage(t.Context(), server.Client(), server.URL, 5); err == nil {
+	if _, _, err := searchPage(t.Context(), server.URL, 5); err == nil {
 		t.Fatal("download budget ignored")
 	}
 }
@@ -338,7 +338,7 @@ func TestPackageTitleContract(t *testing.T) {
 		{"dev-libs/openssl: CVE-2026-1234, CVE-2026-5678", "dev-libs/openssl"},
 	} {
 		t.Run(test.summary, func(t *testing.T) {
-			name, reason := summaryPackage(test.summary)
+			name, reason := packageFromSummary(test.summary)
 			if name != test.name || reason != "" {
 				t.Fatalf("got %q (%s), want %q", name, reason, test.name)
 			}
@@ -364,7 +364,7 @@ func TestUnsupportedTitlesRemainUnresolved(t *testing.T) {
 		"dev-libs/openssl: CVE-2026-1234 in libressl and CVE-2026-5678 in curl",
 	} {
 		t.Run(summary, func(t *testing.T) {
-			if name, reason := summaryPackage(summary); name != "" || reason == "" {
+			if name, reason := packageFromSummary(summary); name != "" || reason == "" {
 				t.Fatalf("unsupported scope accepted: %q / %q", name, reason)
 			}
 		})
@@ -489,5 +489,45 @@ func TestDuplicateCyclesPreserveDirectCVEsOnly(t *testing.T) {
 				t.Errorf("cycle altered direct or inherited evidence: %+v", finding)
 			}
 		}
+
+	}
+}
+
+func TestDuplicateChainRequiresConsistentCVEs(t *testing.T) {
+	pkg := sbom.Package{Ecosystem: sbom.Ebuild, Category: "dev-libs", Name: "openssl"}
+	for _, test := range []struct {
+		name     string
+		aliases  []string
+		expected []string
+	}{
+		{"conflicting identities", []string{"CVE-2026-9999"}, []string{"GENTOO-BUG-125"}},
+		{"same identities in different order", []string{"CVE-2026-5678", "CVE-2026-1234", "CVE-2026-1234"}, []string{"CVE-2026-1234", "CVE-2026-5678"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			canonical := testBug(123, "dev-libs/openssl: issue", test.aliases...)
+			intermediate := testBug(124, "dev-libs/openssl: duplicate", "CVE-2026-1234", "CVE-2026-5678")
+			intermediate.DuplicateOf = &canonical.ID
+			duplicate := testBug(125, "dev-libs/openssl: duplicate")
+			duplicate.DuplicateOf = &intermediate.ID
+			for _, bugs := range [][]Bug{{duplicate, intermediate, canonical}, {canonical, intermediate, duplicate}} {
+				findings := testSnapshot(bugs...).Prepare().Match([]sbom.Package{pkg})
+				var inherited []string
+				var direct []string
+				for _, finding := range findings {
+					if finding.RefID == "125" {
+						inherited = append(inherited, finding.CVE)
+					}
+					if finding.RefID == "124" {
+						direct = append(direct, finding.CVE)
+					}
+				}
+				if !slices.Equal(inherited, test.expected) {
+					t.Errorf("inherited identities = %v, want %v", inherited, test.expected)
+				}
+				if !slices.Equal(direct, []string{"CVE-2026-1234", "CVE-2026-5678"}) {
+					t.Errorf("direct aliases changed: %v", direct)
+				}
+			}
+		})
 	}
 }
