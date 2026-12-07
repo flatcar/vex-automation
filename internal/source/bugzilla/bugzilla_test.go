@@ -336,6 +336,7 @@ func TestPackageTitleContract(t *testing.T) {
 		{"dev-libs/openssl:0/3: issue", "dev-libs/openssl"},
 		{"dev-libs/openssl: issue", "dev-libs/openssl"},
 		{"dev-libs/openssl: CVE-2026-1234, CVE-2026-5678", "dev-libs/openssl"},
+		{"dev-libs/openssl: (CVE-2026-1234, CVE-2026-5678)", "dev-libs/openssl"},
 	} {
 		t.Run(test.summary, func(t *testing.T) {
 			name, reason := packageFromSummary(test.summary)
@@ -362,6 +363,9 @@ func TestUnsupportedTitlesRemainUnresolved(t *testing.T) {
 		"dev-libs/openssl: OpenSSL versions before 3.0 and LibreSSL",
 		"dev-libs/openssl: openssl/libressl security vulnerabilities",
 		"dev-libs/openssl: CVE-2026-1234 in libressl and CVE-2026-5678 in curl",
+		"dev-libs/openssl: CVE-2026-1234 (in libressl), CVE-2026-5678 (in curl)",
+		"dev-libs/openssl: CVE-2026-1234(in libressl)",
+		"dev-libs/openssl: CVE-2026-1234 [in libressl]",
 	} {
 		t.Run(summary, func(t *testing.T) {
 			if name, reason := packageFromSummary(summary); name != "" || reason == "" {
