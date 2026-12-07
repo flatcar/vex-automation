@@ -58,11 +58,12 @@ This repository is also a setup action. It downloads a release for the runner's 
 architecture, verifies it against `checksums.txt` and adds `flatcar-vex` to `PATH`:
 
 ```yaml
-- uses: flatcar/vex-automation@main # or a release tag newer than v2.3.0
-  with:
-    version: v2.3.0 # default: latest
+- uses: flatcar/vex-automation@v2
 - run: flatcar-vex --help
 ```
+
+`@v2` follows the newest v2.x.y release of the action. The action installs the newest
+CLI release unless you set `version` (e.g. `with: { version: v2.4.0 }`).
 
 ### Building from source
 
