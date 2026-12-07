@@ -36,6 +36,23 @@ type Bug struct {
 	DuplicateOf *int      `json:"dupe_of"`
 }
 
+// UnmarshalJSON distinguishes an absent duplicate link from an explicit null.
+func (b *Bug) UnmarshalJSON(data []byte) error {
+	type bugFields Bug
+	var decoded struct {
+		bugFields
+		DuplicateOf json.RawMessage `json:"dupe_of"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if len(decoded.DuplicateOf) == 0 {
+		return fmt.Errorf("bugzilla: report %d is missing dupe_of", decoded.ID)
+	}
+	*b = Bug(decoded.bugFields)
+	return json.Unmarshal(decoded.DuplicateOf, &b.DuplicateOf)
+}
+
 // Snapshot records successful title searches for an explicit package inventory.
 // It is not a mirror of Bugzilla or a completeness claim about its comments.
 type Snapshot struct {

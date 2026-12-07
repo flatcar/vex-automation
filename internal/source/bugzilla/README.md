@@ -32,6 +32,8 @@ Search advances by ascending report ID and continues until an empty page, even
 after a short page. API faults, malformed responses and unusable records fail
 the operation. Only a validated snapshot replaces the old file; failed refreshes
 leave it unchanged. The searches are not an atomic upstream database snapshot.
+Duplicate metadata must include `dupe_of`; an explicit `null` means no duplicate.
+The same decoder enforces this for REST responses and local snapshots.
 
 ## Offline matching
 
@@ -49,11 +51,16 @@ The bounded title format is one qualified package prefix followed by colon and
 whitespace (or terminal colon). Compact Gentoo versions, version lists and slot
 suffixes are accepted using the existing Portage parser. Multiple prefix
 packages, additional qualified references, links, `affects` assertions and
-repeated package-name prose remain unresolved. Even ordinary descriptions can
-fall outside this deliberately narrow contract; this is not English parsing.
+repeated package-name prose (including slash-separated names) remain unresolved.
+Explicit `CVE-... in ...` clauses also require review, rather than assigning
+every alias to the prefix package. Plain CVE lists are accepted. Even ordinary
+descriptions can fall outside this deliberately narrow contract; this is not
+English parsing.
 
 Each CVE alias becomes a separate candidate for every matching installed version,
 preserving the original PURL. Without a CVE, the ID is `GENTOO-BUG-<id>`.
+Evidence uses the source installation's standard `show_bug.cgi` URL, retaining
+Gentoo's existing short links for the default source.
 Alias-free duplicates may inherit CVEs only along a same-package chain present
 in the snapshot; missing, ambiguous or cyclic targets retain the fallback.
 

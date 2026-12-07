@@ -14,6 +14,7 @@ import (
 
 var (
 	cveAlias       = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
+	cveScope       = regexp.MustCompile(`\bcve-[0-9]{4}-[0-9]{4,}\s+in\b`)
 	packageName    = regexp.MustCompile(`^(?:[a-z0-9]+-[a-z0-9+_.-]+|virtual)/[a-zA-Z0-9][a-zA-Z0-9+_-]*$`)
 	titleDelimiter = regexp.MustCompile(`:\s+|:$`)
 	slotSuffix     = regexp.MustCompile(`^[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?$|^[=*]$`)
@@ -28,9 +29,9 @@ type Unresolved struct {
 
 // Matcher prepares report identities once for all release inventories.
 type Matcher struct {
-	baseURL    string
-	reports    []report
-	Unresolved []Unresolved
+	reportURLPrefix string
+	reports         []report
+	Unresolved      []Unresolved
 }
 
 type report struct {
@@ -42,7 +43,11 @@ type report struct {
 // Prepare accepts one qualified package in the title prefix. It does not
 // interpret further package associations or version applicability in prose.
 func (s Snapshot) Prepare() Matcher {
-	matcher := Matcher{baseURL: s.BaseURL}
+	baseURL := strings.TrimRight(s.BaseURL, "/")
+	matcher := Matcher{reportURLPrefix: baseURL + "/show_bug.cgi?id="}
+	if baseURL == DefaultBaseURL {
+		matcher.reportURLPrefix = baseURL + "/"
+	}
 	reports := map[int]report{}
 	for _, bug := range s.Bugs {
 		name, reason := summaryPackage(bug.Summary)
@@ -77,7 +82,7 @@ func (m Matcher) Match(packages []sbom.Package) []vuln.Finding {
 				findings = append(findings, vuln.Finding{
 					CVE: id, Source: vuln.SourceBugzilla, RefID: strconv.Itoa(report.bug.ID), Package: pkg,
 					Status: vuln.StatusUnderInvestigation, Candidate: true,
-					Note: fmt.Sprintf("%s/%d: Gentoo security report for %s; version applicability is unverified", m.baseURL, report.bug.ID, report.name),
+					Note: fmt.Sprintf("%s%d: Gentoo security report for %s; version applicability is unverified", m.reportURLPrefix, report.bug.ID, report.name),
 				})
 			}
 		}
@@ -164,12 +169,12 @@ func summaryPackage(summary string) (string, string) {
 	description := strings.ToLower(summary[delimiter[1]:])
 	_, baseName, _ := strings.Cut(name, "/")
 	baseName = strings.ToLower(baseName)
-	if packageMention.MatchString(description) || strings.Contains(description, "://") {
-		return "", "additional package or link text requires review"
+	if packageMention.MatchString(description) || strings.Contains(description, "://") || cveScope.MatchString(description) {
+		return "", "additional package, link or CVE scope requires review"
 	}
 	// Scope assertions in prose need per-package CVE associations, not heuristics.
 	for _, word := range strings.FieldsFunc(description, func(character rune) bool {
-		return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyz0123456789+_-/", character)
+		return !strings.ContainsRune("abcdefghijklmnopqrstuvwxyz0123456789+_-", character)
 	}) {
 		if word == "affects" || word == baseName || strings.HasPrefix(word, baseName+"-") {
 			return "", "additional package or scope text requires review"

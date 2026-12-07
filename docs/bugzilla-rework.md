@@ -1,6 +1,6 @@
 # Bugzilla integration: rework notes
 
-> **Implementation status: rework implemented locally; final reviews pending.**
+> **Implementation status: rework published in PR #24; final reviews pending.**
 > This replaces the original full-corpus/comment design in PR #24.
 > The [source README](../internal/source/bugzilla/README.md) is the current contract.
 > Publication and final review status are tracked in the PR.
@@ -52,6 +52,11 @@ an OpenSSL-only candidate. Even a legitimate single-package description such as
 `dev-libs/openssl: OpenSSL and TLS certificate validation issue` stays unresolved
 under the narrower contract. Do not claim unchanged parser recall.
 
+Follow-up review regressions also cover slash-separated repeated package names,
+explicit `CVE-... in ...` scope clauses, standard evidence URLs for mirrors and
+missing duplicate metadata. One shared report decoder requires `dupe_of` at both
+input boundaries while accepting an explicit `null`. These fixes add no requests.
+
 ## Remaining tradeoffs and acceptance
 
 Scoped cache refresh is TTL-based, not modification-delta synchronization.
@@ -88,26 +93,25 @@ offline corpus replay. Emulating the documented substring search for the 336
 ebuild names across seven cached release SBOMs selected 1,763 reports. Their
 minimal metadata occupied 456,275 bytes versus the old 69,872,215-byte snapshot
 with comments. This measures a local projection, not real HTTP traffic or query
-cost. Of those title hits, 428 stayed unresolved under the bounded contract.
+cost. Of those title hits, 430 stayed unresolved under the bounded contract.
 
 All four release pairs retained identical fixed-entry sets, including 71 fixes
-for the alpha pair. That pair lost 33 uncertainty keys and gained three compared
-with the old parser (net review count: 1,062 to 1,032). Ordinary descriptions
+for the alpha pair. That pair lost 33 uncertainty keys and gained two compared
+with the old parser (net review count: 1,062 to 1,031). Ordinary descriptions
 repeating the package name account for many losses; these are deliberate coverage
 tradeoffs, not all corrected false positives. Source-only reports still produce
 substantial persistent uncertainty. No new Bugzilla API calls were made.
 
-| Code lines, excluding blanks/comments | Before rework | After rework |
+| Code lines, excluding blanks/comments | Before rework | Initial cleanup (`c0ec760`) |
 |---|---:|---:|
 | All Go production | 3,442 | 3,214 |
 | All Go tests | 5,435 | 5,152 |
 | Bugzilla source production | 749 | 461 |
 | Bugzilla source tests | 725 | 357 |
 
-Repository-wide counts compare the cleanup at `c0ec760` with the original PR
-head, before unrelated upstream `main` changes were integrated. Bugzilla-only
-counts are unaffected by that synchronization. The root command retains both
-upstream `diff-packages` and optional Bugzilla sync support.
+Counts compare the initial cleanup at `c0ec760` with the original PR head,
+before follow-up review fixes and unrelated upstream `main` changes. The root
+command retains both upstream `diff-packages` and optional Bugzilla sync support.
 
 Fewer lines alone do not prove readability or correctness. Parser acceptance is
 intentionally different; no measured security-issue recall or upstream CPU

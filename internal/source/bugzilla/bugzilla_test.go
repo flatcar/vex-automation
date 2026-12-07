@@ -241,6 +241,33 @@ func TestSnapshotRoundTripAndFailedSave(t *testing.T) {
 	}
 }
 
+func TestMissingDuplicateFieldRejectsFetchAndSnapshot(t *testing.T) {
+	data, err := json.Marshal(testSnapshot(testBug(123, "dev-libs/openssl: issue")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = []byte(strings.Replace(string(data), `,"dupe_of":null`, "", 1))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("v1") != "0" {
+			_, _ = w.Write([]byte(`{"bugs":[]}`))
+			return
+		}
+		_, _ = w.Write(data)
+	}))
+	defer server.Close()
+	_, err = (&Client{BaseURL: server.URL, interval: time.Nanosecond}).Fetch(t.Context(), []string{"dev-libs/openssl"})
+	if err == nil || !strings.Contains(err.Error(), "dupe_of") {
+		t.Errorf("incomplete duplicate metadata accepted by fetch: %v", err)
+	}
+	path := filepath.Join(t.TempDir(), "incomplete.json")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Load(path); err == nil || !strings.Contains(err.Error(), "dupe_of") {
+		t.Errorf("incomplete duplicate metadata accepted by load: %v", err)
+	}
+}
+
 func TestSnapshotExtensionKeepsNewerReportMetadata(t *testing.T) {
 	previous := testSnapshot(testBug(123, "dev-libs/openssl: old issue"), testBug(124, "dev-libs/openssl: another issue"))
 	current := testSnapshot(testBug(123, "sys-libs/zlib: updated scope"))
@@ -262,6 +289,7 @@ func TestPackageTitleContract(t *testing.T) {
 		{"dev-libs/libsigc++: issue", "dev-libs/libsigc++"},
 		{"dev-libs/openssl:0/3: issue", "dev-libs/openssl"},
 		{"dev-libs/openssl: issue", "dev-libs/openssl"},
+		{"dev-libs/openssl: CVE-2026-1234, CVE-2026-5678", "dev-libs/openssl"},
 	} {
 		t.Run(test.summary, func(t *testing.T) {
 			name, reason := summaryPackage(test.summary)
@@ -286,6 +314,8 @@ func TestUnsupportedTitlesRemainUnresolved(t *testing.T) {
 		"dev-libs/openssl: see dev-libs/libressl",
 		"dev-libs/openssl: see https://example.org/advisory",
 		"dev-libs/openssl: OpenSSL versions before 3.0 and LibreSSL",
+		"dev-libs/openssl: openssl/libressl security vulnerabilities",
+		"dev-libs/openssl: CVE-2026-1234 in libressl and CVE-2026-5678 in curl",
 	} {
 		t.Run(summary, func(t *testing.T) {
 			if name, reason := summaryPackage(summary); name != "" || reason == "" {
@@ -315,6 +345,23 @@ func TestMatchKeepsExactVersionsAndSeparateCVEs(t *testing.T) {
 	}
 	if findings[len(findings)-1].CVE != "GENTOO-BUG-124" {
 		t.Fatalf("missing namespaced fallback: %+v", findings)
+	}
+}
+
+func TestMatchUsesSourceEvidenceURLs(t *testing.T) {
+	for _, test := range []struct{ baseURL, reference string }{
+		{DefaultBaseURL, "https://bugs.gentoo.org/123"},
+		{"https://mirror.example.org", "https://mirror.example.org/show_bug.cgi?id=123"},
+		{"https://mirror.example.org/bugzilla/", "https://mirror.example.org/bugzilla/show_bug.cgi?id=123"},
+	} {
+		t.Run(test.baseURL, func(t *testing.T) {
+			snapshot := testSnapshot(testBug(123, "dev-libs/openssl: issue"))
+			snapshot.BaseURL = test.baseURL
+			findings := snapshot.Prepare().Match([]sbom.Package{{Ecosystem: sbom.Ebuild, Category: "dev-libs", Name: "openssl"}})
+			if len(findings) != 1 || !strings.HasPrefix(findings[0].Note, test.reference+": ") {
+				t.Fatalf("incorrect source evidence URL: %+v", findings)
+			}
+		})
 	}
 }
 
