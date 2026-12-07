@@ -287,6 +287,23 @@ releases, downloaded into two directories:
 It writes JSON with one entry per component and package that was `added`, `removed`,
 `updated` or `downgraded`, by Portage's version order (so `1.0_rc1` to `1.0` is an update).
 
+`--format markdown` writes a short report in the style of package-helpers'
+`pkg-build-diff.sh` instead, listing each change once with the components it affects:
+
+```console
+$ ./bin/flatcar-vex diff-packages --old ./4757.2.3 --new ./4757.2.4 --format markdown
+* updated
+  * app-emulation/hv-daemons 6.12.114 ==> 6.12.118 (oem-azure,oem-hyperv)
+  * app-misc/ca-certificates 3.132 ==> 3.133 (base,dev)
+  * sys-kernel/coreos-kernel 6.12.114 ==> 6.12.118 (base,dev)
+  * sys-kernel/coreos-modules 6.12.114 ==> 6.12.118 (base,dev)
+```
+
+A component only one release has is reported as a single `<component>: removed.` or
+`added.` line; `--all-packages` lists its packages instead. To compare amd64 with arm64 of
+the same release, add `--ignore-missing-components` so components not built for arm64 are
+left out.
+
 #### Putting it together
 
 A one-liner that keeps the GLSA mirror fresh and regenerates the VEX document, suitable
