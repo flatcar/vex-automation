@@ -7,8 +7,9 @@ package-only candidates, never affected/fixed version verdicts.
 
 `sync-bugzilla` requires `--sbom`; repeat it for both releases of a diff.
 It searches `Gentoo Security / Vulnerabilities` titles for the union of qualified
-ebuild names, in batches of 25. Bugzilla's documented `summary` array matches
-any supplied substring. Exact identity checks happen locally afterward.
+ebuild names, in batches of 25. Each `summary` batch explicitly selects
+`short_desc_type=anywordssubstr` (OR); Bugzilla's default is AND.
+Exact identity checks happen locally afterward.
 Resolved reports are included because Gentoo closure says nothing about an
 older Flatcar release.
 
@@ -65,7 +66,9 @@ preserving the original PURL. Without a CVE, the ID is `GENTOO-BUG-<id>`.
 Evidence uses the source installation's standard `show_bug.cgi` URL, retaining
 Gentoo's existing short links for the default source.
 Alias-free duplicates may inherit CVEs only along a same-package chain present
-in the snapshot; missing, ambiguous or cyclic targets retain the fallback.
+in the snapshot. The whole chain is checked before inheritance; missing,
+ambiguous or cyclic targets retain the fallback. Direct CVE aliases remain
+evidence even when a report's duplicate metadata is inconsistent.
 
 The shared `vuln.Resolve` attaches supporting references to evaluated findings
 for the same CVE and exact installed package without weakening GLSA verdicts.

@@ -45,6 +45,10 @@ schema 2 using the required SBOMs and `--max-age=0`. Both compared inventories
 must be covered by the same snapshot. No automatic network fallback is permitted
 in `generate` or `diff`.
 
+Development schema 2 snapshots fetched before the explicit OR-search correction
+must also be rebuilt with `--max-age=0`; their recorded names cannot prove that
+the old AND searches returned the intended package hits.
+
 Complex titles previously accepted by English heuristics can now be unresolved,
 including repeated package names, links and `affects` prose. For example,
 `dev-libs/openssl: affects OpenSSL in stable branches and LibreSSL` must not become
@@ -60,6 +64,9 @@ Transport regressions additionally reproduce automatic GET replay and redirects
 bypassing the request budget. Sync now uses fresh HTTP/1 connections and rejects
 redirects. This trades an extra TLS handshake per request for strict no-retry
 behavior; cache reuse remains the primary way to avoid upstream work.
+Search now explicitly selects Bugzilla's OR operator instead of its AND default.
+Alias-free duplicates inherit CVEs only after checking their complete
+same-package chain; direct aliases survive inconsistent duplicate metadata.
 
 ## Remaining tradeoffs and acceptance
 

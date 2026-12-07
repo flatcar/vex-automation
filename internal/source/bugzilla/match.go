@@ -56,11 +56,10 @@ func (s Snapshot) Prepare() Matcher {
 		}
 		reports[bug.ID] = report{bug: bug, name: name}
 	}
-	aliases := map[int][]string{}
 	for _, bug := range s.Bugs {
 		prepared := reports[bug.ID]
 		if prepared.name != "" {
-			prepared.aliases = reportAliases(prepared, reports, aliases)
+			prepared.aliases = reportAliases(prepared, reports)
 			matcher.reports = append(matcher.reports, prepared)
 		}
 	}
@@ -91,37 +90,32 @@ func (m Matcher) Match(packages []sbom.Package) []vuln.Finding {
 	return findings
 }
 
-func reportAliases(start report, reports map[int]report, cache map[int][]string) []string {
+func reportAliases(start report, reports map[int]report) []string {
 	current := start
 	seen := map[int]bool{}
-	var path []int
 	var ids []string
-	for current.name == start.name && !seen[current.bug.ID] {
-		if cached, exists := cache[current.bug.ID]; exists {
-			ids = cached
-			break
-		}
+	for {
 		seen[current.bug.ID] = true
-		path = append(path, current.bug.ID)
-		for _, alias := range current.bug.Alias {
-			if cveAlias.MatchString(alias) {
-				ids = append(ids, alias)
+		if len(ids) == 0 {
+			for _, alias := range current.bug.Alias {
+				if cveAlias.MatchString(alias) {
+					ids = append(ids, alias)
+				}
 			}
 		}
-		if len(ids) > 0 || current.bug.DuplicateOf == nil {
+		hasDirectAliases := current.bug.ID == start.bug.ID && len(ids) > 0
+		if hasDirectAliases || current.bug.DuplicateOf == nil {
 			break
 		}
 		target, exists := reports[*current.bug.DuplicateOf]
-		if !exists {
+		if !exists || target.name != start.name || seen[target.bug.ID] {
+			ids = nil
 			break
 		}
 		current = target
 	}
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
-	for _, id := range path {
-		cache[id] = ids
-	}
 	return ids
 }
 

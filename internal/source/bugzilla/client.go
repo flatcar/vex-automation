@@ -84,7 +84,8 @@ func (c *Client) search(ctx context.Context, client *http.Client, base string, n
 			}
 			query := url.Values{
 				"product": {Product}, "component": {Component}, "summary": batch,
-				"limit": {strconv.Itoa(pageSize)}, "order": {"bug_id"},
+				"short_desc_type": {"anywordssubstr"},
+				"limit":           {strconv.Itoa(pageSize)}, "order": {"bug_id"},
 				"f1": {"bug_id"}, "o1": {"greaterthan"}, "v1": {strconv.Itoa(lastID)},
 				"include_fields": {"id,alias,summary,product,component,last_change_time,dupe_of"},
 			}

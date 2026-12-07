@@ -45,6 +45,9 @@ func TestFetchScopesAndPaginatesSearches(t *testing.T) {
 		if len(query["summary"]) == 0 || len(query["summary"]) > packageBatchSize {
 			t.Errorf("unscoped or oversized search: %v", query["summary"])
 		}
+		if query.Get("short_desc_type") != "anywordssubstr" {
+			t.Errorf("package search does not explicitly select OR: %s", r.URL)
+		}
 		for _, name := range query["summary"] {
 			if !slices.Contains(names, name) {
 				t.Errorf("unexpected package: %s", name)
@@ -449,6 +452,7 @@ func TestDuplicateAliasesStayWithinPackageScope(t *testing.T) {
 			t.Errorf("wrong duplicate identity: %+v", finding)
 		}
 	}
+
 	for _, summary := range []string{"sys-libs/zlib: issue", "unknown report"} {
 		target := testBug(123, summary, "CVE-2026-1234")
 		candidates := testSnapshot(target, duplicate).Prepare().Match([]sbom.Package{pkg})
@@ -461,6 +465,29 @@ func TestDuplicateAliasesStayWithinPackageScope(t *testing.T) {
 		candidates := testSnapshot(duplicate).Prepare().Match([]sbom.Package{pkg})
 		if len(candidates) != 1 || candidates[0].CVE != "GENTOO-BUG-124" {
 			t.Fatalf("missing/cyclic duplicate lost uncertainty: %+v", candidates)
+		}
+	}
+}
+
+func TestDuplicateCyclesPreserveDirectCVEsOnly(t *testing.T) {
+	pkg := sbom.Package{Ecosystem: sbom.Ebuild, Category: "dev-libs", Name: "openssl"}
+	canonical := testBug(123, "dev-libs/openssl: issue", "CVE-2026-1234")
+	duplicate := testBug(124, "dev-libs/openssl: duplicate")
+	duplicate.DuplicateOf = &canonical.ID
+	canonical.DuplicateOf = &duplicate.ID
+	for _, bugs := range [][]Bug{{duplicate, canonical}, {canonical, duplicate}} {
+		findings := testSnapshot(bugs...).Prepare().Match([]sbom.Package{pkg})
+		if len(findings) != 2 {
+			t.Fatalf("cyclic reports lost: %+v", findings)
+		}
+		for _, finding := range findings {
+			expected := "CVE-2026-1234"
+			if finding.RefID == "124" {
+				expected = "GENTOO-BUG-124"
+			}
+			if finding.CVE != expected {
+				t.Errorf("cycle altered direct or inherited evidence: %+v", finding)
+			}
 		}
 	}
 }
