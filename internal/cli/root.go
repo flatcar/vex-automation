@@ -41,6 +41,6 @@ See docs/plan.md in this repository for the full design and current status.`,
 		}
 	}
 
-	cmd.AddCommand(newGenerateCmd(), newDiffCmd(), newSyncGLSACmd(), newSyncBugzillaCmd())
+	cmd.AddCommand(newGenerateCmd(), newDiffCmd(), newDiffPackagesCmd(), newSyncGLSACmd(), newSyncBugzillaCmd())
 	return cmd
 }

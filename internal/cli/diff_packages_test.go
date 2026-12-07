@@ -1,0 +1,50 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/flatcar/vex-automation/internal/diff"
+)
+
+func execDiffPackages(t *testing.T, oldDir, newDir string) (string, error) {
+	t.Helper()
+	cmd := NewRootCmd()
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"diff-packages", "--old", oldDir, "--new", newDir})
+	err := cmd.Execute()
+	return out.String(), err
+}
+
+func TestDiffPackagesCmd(t *testing.T) {
+	dir := t.TempDir()
+	oldDir, newDir := filepath.Join(dir, "release[old]"), filepath.Join(dir, "new")
+	for _, d := range []string{oldDir, newDir} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-255.4::coreos-overlay\n")
+	writeTestFile(t, filepath.Join(oldDir, "oem-old_packages.txt"), "app-misc/legacy-1::coreos-overlay\n")
+	writeTestFile(t, filepath.Join(oldDir, "notes.txt"), "not a package list\n")
+	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-256.1::coreos-overlay\n")
+
+	out, err := execDiffPackages(t, oldDir, newDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var changes []diff.PackageChange
+	if err := json.Unmarshal([]byte(out), &changes); err != nil {
+		t.Fatalf("output is not JSON: %v\n%s", err, out)
+	}
+	want := "[{flatcar_production_image sys-apps/systemd updated [255.4] [256.1]} {oem-old app-misc/legacy removed [1] []}]"
+	if got := fmt.Sprint(changes); got != want {
+		t.Fatalf("changes = %s, want %s", got, want)
+	}
+}

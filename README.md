@@ -52,6 +52,18 @@ sudo pacman -U ./flatcar-vex-2.1.0-1-x86_64.pkg.tar.zst     # Arch
 On other distributions (e.g. Gentoo), unpack the `linux` archive and put `flatcar-vex`
 on your `PATH`. The binary is static and has no runtime dependencies.
 
+### Using it in GitHub Actions
+
+This repository is also a setup action. It downloads a release for the runner's OS and
+architecture, verifies it against `checksums.txt` and adds `flatcar-vex` to `PATH`:
+
+```yaml
+- uses: flatcar/vex-automation@main # or a release tag newer than v2.3.0
+  with:
+    version: v2.3.0 # default: latest
+- run: flatcar-vex --help
+```
+
 ### Building from source
 
 This project is written in Go (see `go.mod` for the required version) and builds the
@@ -286,6 +298,19 @@ CVEs it is known to miss and why. On the first run it downloads the SBOMs (about
 and clones the GLSA repository into `.local/test-cache` (set `FLATCAR_VEX_TEST_CACHE`
 to use another directory), and it queries OSV.dev. `go test -short` and `make test-quick`
 skip it.
+
+#### 6. Diffing package versions
+
+`diff-packages` compares the `*_packages.txt` files published next to every image, OEM and
+sysext (e.g. `https://stable.release.flatcar-linux.net/amd64-usr/current/`) of two
+releases, downloaded into two directories:
+
+```console
+./bin/flatcar-vex diff-packages --old ./4757.2.3 --new ./4757.2.4
+```
+
+It writes JSON with one entry per component and package that was `added`, `removed`,
+`updated` or `downgraded`, by Portage's version order (so `1.0_rc1` to `1.0` is an update).
 
 #### Putting it together
 

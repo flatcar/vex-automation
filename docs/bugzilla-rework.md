@@ -7,8 +7,8 @@
 
 ## Why rework it
 
-Before rework, the published branch added 2,582 lines across 30 files, with 29 commits and a
-314-line title parser. It downloaded every public security report and all
+Before rework, the published branch added 2,582 lines across 30 files, with 29
+commits and a 314-line title parser. It downloaded every public security report and all
 comments before filtering locally. Comments and advisory links never affected
 matching. Repeated review fixes grew a prose parser and validation machinery
 without demonstrating useful real-report coverage.
@@ -103,6 +103,11 @@ substantial persistent uncertainty. No new Bugzilla API calls were made.
 | All Go tests | 5,435 | 5,152 |
 | Bugzilla source production | 749 | 461 |
 | Bugzilla source tests | 725 | 357 |
+
+Repository-wide counts compare the cleanup at `c0ec760` with the original PR
+head, before unrelated upstream `main` changes were integrated. Bugzilla-only
+counts are unaffected by that synchronization. The root command retains both
+upstream `diff-packages` and optional Bugzilla sync support.
 
 Fewer lines alone do not prove readability or correctness. Parser acceptance is
 intentionally different; no measured security-issue recall or upstream CPU
