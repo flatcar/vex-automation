@@ -288,6 +288,7 @@ $ ./bin/flatcar-vex diff-packages --old ./4757.2.3-amd64 --new ./4757.2.4-amd64
   {
     "component": "flatcar_developer_container",
     "package": "app-misc/ca-certificates",
+    "ecosystem": "ebuild",
     "kind": "updated",
     "old": [
       "3.132"
@@ -354,7 +355,8 @@ Add `--all-packages` to list every package of such a component instead, e.g.
 merged. A single `.json` file is read as an SPDX SBOM, any other file as a package list, with
 or without the `::repository` suffix (so `qlist -Iv` output works), and two single files are
 compared as one component. SBOMs add the golang and cargo modules compiled into binaries,
-ordered by semver, which package lists do not have:
+which package lists do not have, ordered by semver (the Go standard library and toolchain
+by Go's own release order):
 
 ```console
 $ ./bin/flatcar-vex diff-packages --format markdown \

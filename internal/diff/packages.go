@@ -3,6 +3,7 @@ package diff
 import (
 	"cmp"
 	"fmt"
+	goversion "go/version"
 	"maps"
 	"slices"
 	"strings"
@@ -13,15 +14,17 @@ import (
 )
 
 // PackageChange is one package that changed in one component. Old and New
-// list every version, as a package can be installed in several slots. Kind
-// is "added", "removed", "updated" or "downgraded" (the newest version went
-// down, by Portage's order for ebuilds and semver for modules).
+// list every version, as a package can be installed in several slots or
+// binaries. Kind is "added", "removed", "updated" or "downgraded" (the
+// newest version went down, by Portage's order for ebuilds, Go's for the Go
+// standard library and toolchain, and semver for other modules).
 type PackageChange struct {
-	Component string   `json:"component"`
-	Package   string   `json:"package"`
-	Kind      string   `json:"kind"`
-	Old       []string `json:"old"`
-	New       []string `json:"new"`
+	Component string         `json:"component"`
+	Package   string         `json:"package"`
+	Ecosystem sbom.Ecosystem `json:"ecosystem"`
+	Kind      string         `json:"kind"`
+	Old       []string       `json:"old"`
+	New       []string       `json:"new"`
 }
 
 // ComparePackages compares the ebuild, golang and cargo versions of two
@@ -32,48 +35,39 @@ func ComparePackages(oldComponents, newComponents map[string]sbom.Document) ([]P
 	for component := range union(oldComponents, newComponents) {
 		oldPackages := installedPackages(oldComponents[component])
 		newPackages := installedPackages(newComponents[component])
-		for name := range union(oldPackages, newPackages) {
-			kind, err := changeKind(oldPackages[name], newPackages[name])
+		for pkg := range union(oldPackages, newPackages) {
+			kind, err := changeKind(pkg, oldPackages[pkg], newPackages[pkg])
 			if err != nil {
-				return nil, fmt.Errorf("comparing versions of %s: %w", name, err)
+				return nil, fmt.Errorf("comparing versions of %s: %w", pkg.name, err)
 			}
 			if kind != "" {
-				changes = append(changes, PackageChange{component, name, kind,
-					append([]string{}, oldPackages[name].versions...), append([]string{}, newPackages[name].versions...)})
+				changes = append(changes, PackageChange{Component: component, Package: pkg.name, Ecosystem: pkg.ecosystem, Kind: kind,
+					Old: append([]string{}, oldPackages[pkg]...), New: append([]string{}, newPackages[pkg]...)})
 			}
 		}
 	}
 	slices.SortFunc(changes, func(a, b PackageChange) int {
-		return cmp.Or(cmp.Compare(a.Component, b.Component), cmp.Compare(a.Package, b.Package))
+		return cmp.Or(cmp.Compare(a.Component, b.Component), cmp.Compare(a.Package, b.Package), cmp.Compare(a.Ecosystem, b.Ecosystem))
 	})
 	return changes, nil
 }
 
-// installed is the sorted versions of one package in one component.
-type installed struct {
-	ecosystem sbom.Ecosystem
-	versions  []string
-}
-
 // changeKind returns "" if the versions are the same.
-func changeKind(oldPackage, newPackage installed) (string, error) {
+func changeKind(pkg packageID, oldVersions, newVersions []string) (string, error) {
 	switch {
-	case slices.Equal(oldPackage.versions, newPackage.versions):
+	case slices.Equal(oldVersions, newVersions):
 		return "", nil
-	case len(oldPackage.versions) == 0:
+	case len(oldVersions) == 0:
 		return "added", nil
-	case len(newPackage.versions) == 0:
+	case len(newVersions) == 0:
 		return "removed", nil
 	}
-	compare := portage.Compare
-	if newPackage.ecosystem != sbom.Ebuild {
-		compare = compareSemver
-	}
-	oldNewest, err := newest(oldPackage.versions, compare)
+	compare := versionOrder(pkg)
+	oldNewest, err := newest(oldVersions, compare)
 	if err != nil {
 		return "", err
 	}
-	newNewest, err := newest(newPackage.versions, compare)
+	newNewest, err := newest(newVersions, compare)
 	if err != nil {
 		return "", err
 	}
@@ -83,21 +77,40 @@ func changeKind(oldPackage, newPackage installed) (string, error) {
 	return "updated", nil
 }
 
-// installedPackages maps each package's full name to its versions.
-func installedPackages(doc sbom.Document) map[string]installed {
-	packages := map[string]installed{}
+// installedPackages maps each package to its sorted versions, including
+// modules whose version, such as "(devel)", the SBOM loader skipped.
+func installedPackages(doc sbom.Document) map[packageID][]string {
+	packages := map[packageID][]string{}
 	for _, pkg := range slices.Concat(doc.Ebuilds, doc.Modules) {
-		p := packages[pkg.FullName()]
-		p.ecosystem = pkg.Ecosystem
-		p.versions = append(p.versions, pkg.Version)
-		packages[pkg.FullName()] = p
+		packages[idOf(pkg)] = append(packages[idOf(pkg)], pkg.Version)
 	}
-	for name, p := range packages {
-		slices.Sort(p.versions)
-		p.versions = slices.Compact(p.versions)
-		packages[name] = p
+	for _, skipped := range doc.Skipped {
+		if skipped.Module != "" {
+			id := packageID{ecosystem: skipped.Ecosystem, name: skipped.Module}
+			packages[id] = append(packages[id], skipped.Version)
+		}
+	}
+	for pkg, versions := range packages {
+		slices.Sort(versions)
+		packages[pkg] = slices.Compact(versions)
 	}
 	return packages
+}
+
+// versionOrder returns how versions of pkg compare. A version that does
+// not fit the order, such as "(devel)", sorts below all others.
+func versionOrder(pkg packageID) func(a, b string) (int, error) {
+	switch {
+	case pkg.ecosystem == sbom.Ebuild:
+		return portage.Compare
+	case pkg.ecosystem == sbom.Golang && (pkg.name == sbom.GoStdlib || pkg.name == sbom.GoToolchain):
+		// The SBOM loader strips the "go" prefix, e.g. from "go1.27rc1".
+		return func(a, b string) (int, error) { return goversion.Compare("go"+a, "go"+b), nil }
+	default:
+		return func(a, b string) (int, error) {
+			return semver.Compare("v"+strings.TrimPrefix(a, "v"), "v"+strings.TrimPrefix(b, "v")), nil
+		}
+	}
 }
 
 // newest returns the highest of versions by compare's order.
@@ -115,14 +128,8 @@ func newest(versions []string, compare func(a, b string) (int, error)) (string, 
 	return highest, nil
 }
 
-// compareSemver orders golang and cargo module versions, with or without
-// the "v" prefix. A version that is not semver sorts below all others.
-func compareSemver(a, b string) (int, error) {
-	return semver.Compare("v"+strings.TrimPrefix(a, "v"), "v"+strings.TrimPrefix(b, "v")), nil
-}
-
-func union[V any](a, b map[string]V) map[string]V {
-	keys := map[string]V{}
+func union[K comparable, V any](a, b map[K]V) map[K]V {
+	keys := map[K]V{}
 	maps.Copy(keys, a)
 	maps.Copy(keys, b)
 	return keys

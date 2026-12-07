@@ -117,3 +117,35 @@ func TestComparePackagesOrdersModulesBySemver(t *testing.T) {
 		t.Fatalf("changes = %v, want %s", got, want)
 	}
 }
+
+func TestComparePackagesModuleEdgeCases(t *testing.T) {
+	module := func(ecosystem sbom.Ecosystem, name, version string) sbom.Package {
+		return sbom.Package{Ecosystem: ecosystem, Name: name, Version: version}
+	}
+	oldDoc := sbom.Document{Modules: []sbom.Package{
+		module(sbom.Golang, sbom.GoStdlib, "1.26.4"),
+		module(sbom.Golang, "example.com/devel", "v1.2.3"),
+		module(sbom.Golang, "shared", "1.0.0"),
+		module(sbom.Cargo, "shared", "2.0.0"),
+	}}
+	newDoc := sbom.Document{
+		Modules: []sbom.Package{
+			module(sbom.Golang, sbom.GoStdlib, "1.27rc1"),
+			module(sbom.Golang, "shared", "2.0.0"),
+			module(sbom.Cargo, "shared", "1.0.0"),
+		},
+		Skipped: []sbom.SkippedPackage{{Version: "(devel)", Ecosystem: sbom.Golang, Module: "example.com/devel"}},
+	}
+	changes, err := ComparePackages(map[string]sbom.Document{"image": oldDoc}, map[string]sbom.Document{"image": newDoc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range changes {
+		got = append(got, fmt.Sprintf("%s %s %s %v->%v", c.Ecosystem, c.Package, c.Kind, c.Old, c.New))
+	}
+	want := "[golang example.com/devel downgraded [v1.2.3]->[(devel)] cargo shared downgraded [2.0.0]->[1.0.0] golang shared updated [1.0.0]->[2.0.0] golang stdlib updated [1.26.4]->[1.27rc1]]"
+	if fmt.Sprint(got) != want {
+		t.Fatalf("changes = %v, want %s", got, want)
+	}
+}

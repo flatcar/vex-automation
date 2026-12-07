@@ -21,7 +21,8 @@ func newDiffPackagesCmd() *cobra.Command {
 		Long: `diff-packages compares the packages of two releases and reports every
 package that was added, removed, updated or downgraded, per component.
 Downgrades are detected with Portage's version order, so 1.0_rc1 -> 1.0 is
-an update, and with semver for golang and cargo modules.
+an update, and with semver for golang and cargo modules (Go's release order
+for the Go standard library and toolchain).
 
 --old and --new are each a directory or a single file. A directory is read
 for the "<component>_packages.txt" files Flatcar publishes next to each
@@ -100,6 +101,7 @@ func loadComponents(path string) (map[string]sbom.Document, error) {
 		component := components[componentName(entry.Name())]
 		component.Ebuilds = append(component.Ebuilds, doc.Ebuilds...)
 		component.Modules = append(component.Modules, doc.Modules...)
+		component.Skipped = append(component.Skipped, doc.Skipped...)
 		components[componentName(entry.Name())] = component
 	}
 	if len(components) == 0 {

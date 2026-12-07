@@ -43,7 +43,7 @@ func TestDiffPackagesCmd(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &changes); err != nil {
 		t.Fatalf("output is not JSON: %v\n%s", err, out)
 	}
-	want := "[{flatcar_production_image sys-apps/systemd updated [255.4] [256.1]} {oem-old app-misc/legacy removed [1] []}]"
+	want := "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]} {oem-old app-misc/legacy ebuild removed [1] []}]"
 	if got := fmt.Sprint(changes); got != want {
 		t.Fatalf("changes = %s, want %s", got, want)
 	}
@@ -91,17 +91,17 @@ func TestDiffPackagesCmdReadsSBOMsAndSingleFiles(t *testing.T) {
 		}
 	}
 	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-255.4::coreos-overlay\n")
-	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_sbom.json"), sbomJSON("old", "pkg:golang/example.com/mod@v1.9.0"))
+	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_sbom.json"), sbomJSON("old", "pkg:golang/example.com/mod@v1.9.0", "pkg:golang/example.com/dev@v1.2.3"))
 	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-256.1::coreos-overlay\n")
-	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_sbom.json"), sbomJSON("new", "pkg:golang/example.com/mod@v1.10.0"))
+	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_sbom.json"), sbomJSON("new", "pkg:golang/example.com/mod@v1.10.0", "pkg:golang/example.com/dev@(devel)"))
 	qlist := filepath.Join(dir, "qlist.txt")
 	writeTestFile(t, qlist, "sys-apps/systemd-255.4\n")
 
 	for _, tc := range []struct {
 		oldPath, newPath, want string
 	}{
-		{oldDir, newDir, "[{flatcar_production_image example.com/mod updated [v1.9.0] [v1.10.0]} {flatcar_production_image sys-apps/systemd updated [255.4] [256.1]}]"},
-		{qlist, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "[{flatcar_production_image sys-apps/systemd updated [255.4] [256.1]}]"},
+		{oldDir, newDir, "[{flatcar_production_image example.com/dev golang downgraded [v1.2.3] [(devel)]} {flatcar_production_image example.com/mod golang updated [v1.9.0] [v1.10.0]} {flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
+		{qlist, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 	} {
 		out, err := execDiffPackages(t, tc.oldPath, tc.newPath)
 		if err != nil {
