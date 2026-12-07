@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,9 +29,10 @@ for the Go standard library and toolchain).
 --old and --new are each a directory or a single file. A directory is read
 for the "<component>_packages.txt" files Flatcar publishes next to each
 image, OEM and sysext, and "<component>_sbom.json" SPDX SBOMs; both files of
-one component are merged. If only one release has an SBOM for a component,
-its golang and cargo modules are not compared. A single file is an SPDX SBOM if its name ends in
-".json", else a package list ("category/name-version" per line, as written
+one component are merged. If the releases have different files for a
+component, only the kinds both have are compared, as an SBOM and a package
+list do not list the same ebuilds; with none in common, only ebuilds are
+compared. A single file is an SPDX SBOM if its name ends in ".json", else a package list ("category/name-version" per line, as written
 by "qlist -Iv"). Two single files are compared as the same component.
 
 --format json (the default) lists every change per component. --format
@@ -43,19 +45,18 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 			if format != "json" && format != "markdown" {
 				return fmt.Errorf("--format must be json or markdown, got %q", format)
 			}
-			oldComponents, oldSBOMs, err := loadComponents(oldPath)
+			oldSources, err := loadComponents(oldPath)
 			if err != nil {
 				return err
 			}
-			newComponents, newSBOMs, err := loadComponents(newPath)
+			newSources, err := loadComponents(newPath)
 			if err != nil {
 				return err
 			}
 			if isFile(oldPath) && isFile(newPath) {
-				oldComponents = map[string]sbom.Document{componentName(newPath): oldComponents[componentName(oldPath)]}
-				oldSBOMs = map[string]bool{componentName(newPath): oldSBOMs[componentName(oldPath)]}
+				oldSources = map[string]sources{componentName(newPath): oldSources[componentName(oldPath)]}
 			}
-			compareEbuildsOnlyWithoutBothSBOMs(oldComponents, newComponents, oldSBOMs, newSBOMs)
+			oldComponents, newComponents := mergeSharedSources(oldSources, newSources)
 			removed := onlyIn(oldComponents, newComponents, ignoreMissing)
 			added := onlyIn(newComponents, oldComponents, ignoreMissing)
 			changes, err := diff.ComparePackages(oldComponents, newComponents)
@@ -82,60 +83,94 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 	return cmd
 }
 
+// sources are the files of one component by kind, "package list" or
+// "SBOM".
+type sources map[string]sbom.Document
+
 // loadComponents loads path as described in the diff-packages help, by
-// component name, and reports which components have an SBOM.
-func loadComponents(path string) (map[string]sbom.Document, map[string]bool, error) {
+// component name.
+func loadComponents(path string) (map[string]sources, error) {
 	if isFile(path) {
 		doc, err := loadComponentFile(path)
-		name := componentName(path)
-		return map[string]sbom.Document{name: doc}, map[string]bool{name: isSBOM(path)}, err
+		return map[string]sources{componentName(path): {sourceKind(path): doc}}, err
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	components := map[string]sbom.Document{}
-	sboms := map[string]bool{}
+	components := map[string]sources{}
 	for _, entry := range entries {
 		if !strings.HasSuffix(entry.Name(), "_packages.txt") && !strings.HasSuffix(entry.Name(), "_sbom.json") {
 			continue
 		}
 		doc, err := loadComponentFile(filepath.Join(path, entry.Name()))
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		if isSBOM(entry.Name()) {
-			sboms[componentName(entry.Name())] = true
+		name := componentName(entry.Name())
+		if components[name] == nil {
+			components[name] = sources{}
 		}
-		component := components[componentName(entry.Name())]
-		component.Ebuilds = append(component.Ebuilds, doc.Ebuilds...)
-		component.Modules = append(component.Modules, doc.Modules...)
-		component.Skipped = append(component.Skipped, doc.Skipped...)
-		components[componentName(entry.Name())] = component
+		components[name][sourceKind(entry.Name())] = doc
 	}
 	if len(components) == 0 {
-		return nil, nil, fmt.Errorf("no *_packages.txt or *_sbom.json file in %q", path)
+		return nil, fmt.Errorf("no *_packages.txt or *_sbom.json file in %q", path)
 	}
-	return components, sboms, nil
+	return components, nil
 }
 
-// compareEbuildsOnlyWithoutBothSBOMs drops the golang and cargo modules of
-// a component that only one release has an SBOM for, as package lists have
-// no modules and every module would otherwise show as added or removed.
-func compareEbuildsOnlyWithoutBothSBOMs(oldComponents, newComponents map[string]sbom.Document, oldSBOMs, newSBOMs map[string]bool) {
-	for name, oldDoc := range oldComponents {
-		newDoc, ok := newComponents[name]
-		if !ok || oldSBOMs[name] == newSBOMs[name] {
+// mergeSharedSources merges the files of each component. For a component
+// both releases have, it merges only the kinds of file both have, so a
+// package that only one kind lists is not reported as added or removed.
+// Without a kind in common, it keeps only the ebuilds, as package lists have
+// no golang or cargo modules.
+func mergeSharedSources(oldSources, newSources map[string]sources) (oldComponents, newComponents map[string]sbom.Document) {
+	oldComponents, newComponents = map[string]sbom.Document{}, map[string]sbom.Document{}
+	for name, oldFiles := range oldSources {
+		if _, ok := newSources[name]; !ok {
+			oldComponents[name] = merge(oldFiles, slices.Collect(maps.Keys(oldFiles)))
+		}
+	}
+	for name, newFiles := range newSources {
+		oldFiles, ok := oldSources[name]
+		if !ok {
+			newComponents[name] = merge(newFiles, slices.Collect(maps.Keys(newFiles)))
 			continue
 		}
-		slog.Warn("only one release has an SBOM for this component: golang and cargo packages are not compared", "component", name)
-		oldComponents[name] = sbom.Document{Name: oldDoc.Name, Ebuilds: oldDoc.Ebuilds}
-		newComponents[name] = sbom.Document{Name: newDoc.Name, Ebuilds: newDoc.Ebuilds}
+		var shared []string
+		for kind := range newFiles {
+			if _, ok := oldFiles[kind]; ok {
+				shared = append(shared, kind)
+			}
+		}
+		switch {
+		case len(shared) == 0:
+			slog.Warn("the releases have no kind of file in common for this component: comparing only ebuilds, which may differ between package lists and SBOMs", "component", name)
+			oldComponents[name] = sbom.Document{Ebuilds: merge(oldFiles, slices.Collect(maps.Keys(oldFiles))).Ebuilds}
+			newComponents[name] = sbom.Document{Ebuilds: merge(newFiles, slices.Collect(maps.Keys(newFiles))).Ebuilds}
+			continue
+		case len(shared) < len(oldFiles) || len(shared) < len(newFiles):
+			slog.Warn("the releases have different files for this component: comparing only the kinds both have", "component", name, "kinds", shared)
+		}
+		oldComponents[name] = merge(oldFiles, shared)
+		newComponents[name] = merge(newFiles, shared)
 	}
+	return oldComponents, newComponents
+}
+
+// merge returns the packages of the given kinds of file.
+func merge(files sources, kinds []string) sbom.Document {
+	var doc sbom.Document
+	for _, kind := range kinds {
+		doc.Ebuilds = append(doc.Ebuilds, files[kind].Ebuilds...)
+		doc.Modules = append(doc.Modules, files[kind].Modules...)
+		doc.Skipped = append(doc.Skipped, files[kind].Skipped...)
+	}
+	return doc
 }
 
 func loadComponentFile(path string) (sbom.Document, error) {
-	if isSBOM(path) {
+	if sourceKind(path) == "SBOM" {
 		return sbom.Load(path)
 	}
 	return sbom.LoadPackageList(path)
@@ -153,8 +188,11 @@ func componentName(path string) string {
 	return name
 }
 
-func isSBOM(path string) bool {
-	return strings.HasSuffix(path, ".json")
+func sourceKind(path string) string {
+	if strings.HasSuffix(path, ".json") {
+		return "SBOM"
+	}
+	return "package list"
 }
 
 func isFile(path string) bool {

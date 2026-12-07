@@ -94,6 +94,11 @@ func TestDiffPackagesCmdReadsSBOMsAndSingleFiles(t *testing.T) {
 	writeTestFile(t, filepath.Join(oldDir, "flatcar_production_image_sbom.json"), sbomJSON("old", "pkg:golang/example.com/mod@v1.9.0", "pkg:golang/example.com/dev@v1.2.3"))
 	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "sys-apps/systemd-256.1::coreos-overlay\n")
 	writeTestFile(t, filepath.Join(newDir, "flatcar_production_image_sbom.json"), sbomJSON("new", "pkg:golang/example.com/mod@v1.10.0", "pkg:golang/example.com/dev@(devel)"))
+	sbomOnlyDir := filepath.Join(dir, "sbom-only")
+	if err := os.Mkdir(sbomOnlyDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(sbomOnlyDir, "flatcar_production_image_sbom.json"), sbomJSON("new", "pkg:golang/example.com/mod@v1.10.0"))
 	qlist := filepath.Join(dir, "qlist.txt")
 	writeTestFile(t, qlist, "sys-apps/systemd-255.4\n")
 
@@ -103,6 +108,7 @@ func TestDiffPackagesCmdReadsSBOMsAndSingleFiles(t *testing.T) {
 		{oldDir, newDir, "[{flatcar_production_image example.com/dev golang downgraded [v1.2.3] [(devel)]} {flatcar_production_image example.com/mod golang updated [v1.9.0] [v1.10.0]} {flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 		{qlist, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 		{qlist, filepath.Join(newDir, "flatcar_production_image_sbom.json"), "[{flatcar_production_image sys-apps/systemd ebuild removed [255.4] []}]"},
+		{oldDir, sbomOnlyDir, "[{flatcar_production_image example.com/dev golang removed [v1.2.3] []} {flatcar_production_image example.com/mod golang updated [v1.9.0] [v1.10.0]}]"},
 		{filepath.Join(oldDir, "flatcar_production_image_packages.txt"), newDir, "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 	} {
 		out, err := execDiffPackages(t, tc.oldPath, tc.newPath)
