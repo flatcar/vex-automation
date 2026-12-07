@@ -21,13 +21,13 @@ import (
 func writeBugzillaSnapshot(t *testing.T, path string) {
 	t.Helper()
 	now := time.Now().UTC()
-	snapshot := bugzilla.Snapshot{SchemaVersion: 1, Complete: true, BaseURL: bugzilla.DefaultBaseURL,
-		Product: bugzilla.Product, Component: bugzilla.Component, Started: now, Completed: now,
-		Bugs: []bugzilla.Bug{{ID: 123, Status: "CONFIRMED", Product: bugzilla.Product, Component: bugzilla.Component,
+	snapshot := bugzilla.Snapshot{SchemaVersion: 2, BaseURL: bugzilla.DefaultBaseURL,
+		Packages: []string{"sys-fs/fuse"}, Fetched: now,
+		Bugs: []bugzilla.Bug{{ID: 123, Product: bugzilla.Product, Component: bugzilla.Component,
 			Summary: "sys-fs/fuse: security report", Alias: []string{"CVE-2026-33150", "CVE-2026-99999"},
-			Created: now, Modified: now, Comments: []bugzilla.Comment{}},
-			{ID: 124, Status: "CONFIRMED", Product: bugzilla.Product, Component: bugzilla.Component,
-				Summary: "ambiguous package", Alias: []string{}, Created: now, Modified: now, Comments: []bugzilla.Comment{}},
+			Modified: now},
+			{ID: 124, Product: bugzilla.Product, Component: bugzilla.Component,
+				Summary: "ambiguous package", Alias: []string{}, Modified: now},
 		}}
 	if err := snapshot.Save(path); err != nil {
 		t.Fatal(err)
@@ -135,84 +135,61 @@ func TestBugzillaVerboseIdentifiesUnresolvedReports(t *testing.T) {
 		if strings.Contains(logs.String(), "bug_id=124") != verbose {
 			t.Errorf("verbose=%t: missing or unexpected unresolved ID: %s", verbose, logs.String())
 		}
-		if verbose && !strings.Contains(logs.String(), `reason="summary does not identify exactly one package"`) {
+		if verbose && !strings.Contains(logs.String(), `reason="expected a qualified package followed by colon and whitespace"`) {
 			t.Errorf("unresolved reason missing: %s", logs.String())
 		}
 	}
 }
 
 func TestSyncBugzillaCommand(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if names := r.URL.Query()["summary"]; len(names) != 2 || names[0] != "sys-fs/fuse" || names[1] != "sys-libs/zlib" {
+			t.Errorf("search does not cover both inventories: %v", names)
+		}
 		_, _ = w.Write([]byte(`{"bugs":[]}`))
 	}))
 	defer server.Close()
 	path := filepath.Join(t.TempDir(), "bugzilla.json")
-	cmd := NewRootCmd()
-	var out bytes.Buffer
-	cmd.SetOut(&out)
-	cmd.SetErr(&bytes.Buffer{})
-	cmd.SetArgs([]string{"sync-bugzilla", "--base-url", server.URL, "--output", path})
-	if err := cmd.Execute(); err != nil {
-		t.Fatal(err)
+	oldSBOM, newSBOM := filepath.Join(t.TempDir(), "old.json"), filepath.Join(t.TempDir(), "new.json")
+	writeTestFile(t, oldSBOM, sbomJSON("old", "pkg:ebuild/sys-fs/fuse@3.17.0"))
+	writeTestFile(t, newSBOM, sbomJSON("new", "pkg:ebuild/sys-fs/fuse@3.18.1", "pkg:ebuild/sys-libs/zlib@1.3.1"))
+	for _, force := range []bool{false, false, true} {
+		cmd := NewRootCmd()
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		cmd.SetErr(&bytes.Buffer{})
+		args := []string{"sync-bugzilla", "--sbom", oldSBOM, "--sbom", newSBOM, "--base-url", server.URL, "--output", path}
+		if force {
+			args = append(args, "--max-age=0")
+		}
+		cmd.SetArgs(args)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := bugzilla.Load(path); err != nil || !strings.Contains(out.String(), "0 reports") {
+			t.Fatalf("sync failed: %v / %s", err, out.String())
+		}
 	}
-	if _, _, err := bugzilla.Load(path); err != nil || !strings.Contains(out.String(), "0 reports") {
-		t.Fatalf("sync failed: %v / %s", err, out.String())
+	if requests != 2 {
+		t.Fatalf("fresh cache should make no requests; total = %d, want 2", requests)
 	}
 }
 
-func TestSyncBugzillaRejectsIncompleteEvidence(t *testing.T) {
-	for _, test := range []struct {
-		name, field string
-		omit        bool
-	}{
-		{"missing aliases", "alias", true},
-		{"null aliases", "alias", false},
-		{"missing text", "text", true},
-		{"null text", "text", false},
-		{"missing count", "count", true},
-		{"null count", "count", false},
-		{"missing privacy", "is_private", true},
-		{"null privacy", "is_private", false},
-		{"missing status", "status", true},
-		{"null status", "status", false},
-		{"missing resolution", "resolution", true},
-		{"missing see also", "see_also", true},
-		{"missing URL", "url", true},
-		{"missing duplicate target", "dupe_of", true},
-		{"explicit empty values", "", false},
+func TestSyncBugzillaFailurePreservesCache(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	for _, response := range []string{
+		`{}`, `{"error":true,"message":"overloaded"}`,
+		`{"bugs":[{"id":123,"summary":"sys-fs/fuse: issue"}]}`,
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			now := time.Now().UTC()
-			bug := map[string]any{
-				"id": 123, "alias": []string{}, "summary": "sys-fs/fuse: security report",
-				"product": bugzilla.Product, "component": bugzilla.Component,
-				"status": "CONFIRMED", "resolution": "", "see_also": nil, "url": "", "dupe_of": nil,
-				"creation_time": now, "last_change_time": now,
-			}
-			comment := map[string]any{"id": 1, "count": 0, "creation_time": now, "text": "", "is_private": false}
-			fields := bug
-			if test.field == "text" || test.field == "count" || test.field == "is_private" {
-				fields = comment
-			}
-			if test.field != "" {
-				if test.omit {
-					delete(fields, test.field)
-				} else {
-					fields[test.field] = nil
-				}
-			}
+		t.Run(response, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if strings.Contains(r.URL.Path, "/comment") {
-					_ = json.NewEncoder(w).Encode(map[string]any{"bugs": map[string]any{
-						"123": map[string]any{"comments": []any{comment}},
-					}})
-					return
+				if r.URL.Query().Get("v1") != "0" {
+					_, _ = w.Write([]byte(`{"bugs":[]}`))
+				} else {
+					_, _ = w.Write([]byte(response))
 				}
-				bugs := []any{}
-				if r.URL.Query().Get("v1") == "0" {
-					bugs = append(bugs, bug)
-				}
-				_ = json.NewEncoder(w).Encode(map[string]any{"bugs": bugs})
 			}))
 			defer server.Close()
 			path := filepath.Join(t.TempDir(), "bugzilla.json")
@@ -224,14 +201,8 @@ func TestSyncBugzillaRejectsIncompleteEvidence(t *testing.T) {
 			cmd := NewRootCmd()
 			cmd.SetOut(&bytes.Buffer{})
 			cmd.SetErr(&bytes.Buffer{})
-			cmd.SetArgs([]string{"sync-bugzilla", "--base-url", server.URL, "--output", path})
+			cmd.SetArgs([]string{"sync-bugzilla", "--sbom", fixture.oldSBOM, "--base-url", server.URL, "--output", path, "--max-age=0"})
 			err = cmd.Execute()
-			if test.field == "" {
-				if err != nil {
-					t.Fatalf("explicit empty fields rejected: %v", err)
-				}
-				return
-			}
 			if err == nil {
 				t.Fatal("incomplete evidence accepted")
 			}
@@ -240,5 +211,123 @@ func TestSyncBugzillaRejectsIncompleteEvidence(t *testing.T) {
 				t.Fatalf("failed sync replaced existing snapshot: %v", err)
 			}
 		})
+	}
+}
+
+func TestSyncBugzillaCacheRefresh(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	for _, reason := range []string{"expired", "expanded", "different source", "legacy"} {
+		t.Run(reason, func(t *testing.T) {
+			requests := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests++
+				_, _ = w.Write([]byte(`{"bugs":[]}`))
+			}))
+			defer server.Close()
+			path := filepath.Join(t.TempDir(), "bugzilla.json")
+			writeBugzillaSnapshot(t, path)
+			snapshot, _, err := bugzilla.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshot.BaseURL = server.URL
+			switch reason {
+			case "expired":
+				snapshot.Fetched = time.Now().Add(-48 * time.Hour)
+			case "expanded":
+				snapshot.Packages = []string{"sys-libs/zlib"}
+			case "different source":
+				snapshot.BaseURL = bugzilla.DefaultBaseURL
+			}
+			if err := snapshot.Save(path); err != nil {
+				t.Fatal(err)
+			}
+			if reason == "legacy" {
+				writeTestFile(t, path, `{"schema_version":1}`)
+			}
+			cmd := NewRootCmd()
+			cmd.SetOut(&bytes.Buffer{})
+			cmd.SetErr(&bytes.Buffer{})
+			cmd.SetArgs([]string{"sync-bugzilla", "--sbom", fixture.newSBOM, "--base-url", server.URL, "--output", path})
+			err = cmd.Execute()
+			if reason == "legacy" {
+				if err == nil || !strings.Contains(err.Error(), "--max-age=0") || requests != 0 {
+					t.Fatalf("unusable cache should fail without requests: %v, requests=%d", err, requests)
+				}
+			} else if err != nil || requests != 1 {
+				t.Fatalf("cache refresh: %v, requests=%d", err, requests)
+			}
+		})
+	}
+}
+
+func TestSyncBugzillaSearchesOnlyNewPackages(t *testing.T) {
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		if names := r.URL.Query()["summary"]; len(names) != 1 || names[0] != "sys-libs/zlib" {
+			t.Errorf("already cached packages were searched again: %v", names)
+		}
+		_, _ = w.Write([]byte(`{"bugs":[]}`))
+	}))
+	defer server.Close()
+	path := filepath.Join(t.TempDir(), "bugzilla.json")
+	writeBugzillaSnapshot(t, path)
+	cached, _, err := bugzilla.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cached.BaseURL = server.URL
+	if err := cached.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	sbomPath := filepath.Join(t.TempDir(), "expanded.json")
+	writeTestFile(t, sbomPath, sbomJSON("expanded", "pkg:ebuild/sys-fs/fuse@3.18.1", "pkg:ebuild/sys-libs/zlib@1.3.1"))
+	cmd := NewRootCmd()
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"sync-bugzilla", "--sbom", sbomPath, "--base-url", server.URL, "--output", path})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	extended, _, err := bugzilla.Load(path)
+	if err != nil || requests != 1 || len(extended.Bugs) != len(cached.Bugs) ||
+		len(extended.MissingPackages([]string{"sys-fs/fuse", "sys-libs/zlib"})) > 0 || !extended.Fetched.Equal(cached.Fetched) {
+		t.Fatalf("cache extension lost evidence, scope or original age: %+v, requests=%d error=%v", extended, requests, err)
+	}
+}
+
+func TestBugzillaRequiresInventoryCoverage(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	path := filepath.Join(t.TempDir(), "bugzilla.json")
+	writeBugzillaSnapshot(t, path)
+	extra := filepath.Join(t.TempDir(), "extra.json")
+	writeTestFile(t, extra, sbomJSON("extra", "pkg:ebuild/sys-libs/zlib@1.3.1"))
+	for _, args := range [][]string{
+		{"generate", "--sbom", extra},
+		{"diff", "--old-sbom", extra, "--new-sbom", fixture.newSBOM},
+		{"diff", "--old-sbom", fixture.oldSBOM, "--new-sbom", extra},
+	} {
+		cmd := NewRootCmd()
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(append(args, "--glsa-dir", fixture.glsaDir, "--osv=false", "--bugzilla-file", path))
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "does not cover") {
+			t.Fatalf("uncovered inventory accepted: %v", err)
+		}
+	}
+}
+
+func TestSyncBugzillaRequiresEbuilds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "empty.json")
+	writeTestFile(t, path, sbomJSON("empty", "pkg:golang/example.org/module@1.0.0"))
+	for _, args := range [][]string{nil, {"--sbom", path}} {
+		cmd := NewRootCmd()
+		cmd.SetOut(&bytes.Buffer{})
+		cmd.SetErr(&bytes.Buffer{})
+		cmd.SetArgs(append([]string{"sync-bugzilla", "--base-url", "http://127.0.0.1:1"}, args...))
+		if err := cmd.Execute(); err == nil || strings.Contains(err.Error(), "connect") {
+			t.Fatalf("missing inventory reached HTTP: %v", err)
+		}
 	}
 }

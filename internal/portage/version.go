@@ -78,6 +78,12 @@ func (v version) base() string {
 	return v.original
 }
 
+// Valid reports whether text follows Portage's version grammar.
+func Valid(text string) bool {
+	_, err := parseVersion(text)
+	return err == nil
+}
+
 // Compare compares two Portage version strings. It returns -1, 0 or 1 if a
 // is respectively less than, equal to, or greater than b. An error is
 // returned if either version string cannot be parsed.

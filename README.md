@@ -223,10 +223,17 @@ pre-release and report vulnerabilities that 1.26.10 already fixed.
 
 #### Optional Gentoo Bugzilla reports
 
-`sync-bugzilla` saves a complete local snapshot of public Gentoo security bugs
-and comments to `bugzilla-data.json` (override with `--output`). It includes
-resolved bugs, since older releases may still need assessment. Network or API
-failures leave the previous snapshot untouched.
+`sync-bugzilla` requires `--sbom` and caches security-report metadata for its
+ebuild names in `bugzilla-data.json` (override with `--output`). Repeat `--sbom`
+for both releases of a diff. It includes resolved reports, but never downloads
+comments or the full security corpus.
+
+A matching cache is reused for 24 hours without requests. Searches are batched,
+sequential and paced with five-second pauses; errors stop without retries and
+leave the old file untouched. Share this snapshot across jobs instead of syncing
+per release. Fresh-cache expansion searches only new packages; expiration
+refreshes the scoped metadata, not modification deltas.
+`--max-age=0` forces refresh and replaces old schema 1 files.
 
 Pass `--bugzilla-file bugzilla-data.json` to `generate` or `diff` to include these
 reports. Matching is offline and uses exact ebuild package identities. Reports

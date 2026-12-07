@@ -69,7 +69,7 @@ func runGenerate(cmd *cobra.Command, opts generateOptions) error {
 	if err != nil {
 		return err
 	}
-	bugzilla, err := opts.loadBugzilla()
+	bugzilla, err := opts.loadBugzilla(doc)
 	if err != nil {
 		return err
 	}
@@ -84,8 +84,7 @@ func runGenerate(cmd *cobra.Command, opts generateOptions) error {
 	// be built from one combined list.
 	findings := glsa.Match(doc.Ebuilds, glsas, opts.arch)
 	if bugzilla != nil {
-		candidates, _ := bugzilla.snapshot.Match(doc.Ebuilds)
-		findings = append(findings, candidates...)
+		findings = append(findings, bugzilla.matcher.Match(doc.Ebuilds)...)
 	}
 	if opts.osvEnabled {
 		findingsPerSBOM, err := opts.matchOSV(cmd.Context(), doc)

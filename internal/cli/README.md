@@ -6,10 +6,13 @@ The commands, and the only package that ties the others together.
 (`glsa.Sync`). It is a separate step so that `generate` and `diff` work offline for Gentoo
 data and two runs on the same day see exactly the same advisories.
 
-`sync-bugzilla` similarly saves public Gentoo security bugs and comments to one
-local JSON snapshot. `--bugzilla-file` enables that input for `generate` and
-`diff`, independently of OSV. Snapshot provenance and unresolved-report counts are
-recorded in `tooling`; there is no silent network fallback during generation.
+`sync-bugzilla` requires release SBOMs and caches scoped security-report metadata,
+without comments. Fresh covering caches make no requests; refreshes are batched,
+sequential, paced and never automatically retried. `--bugzilla-file` enables that
+input for `generate` and `diff`, independently of OSV. Both inventories must be
+covered by the snapshot; report identities are prepared once and reused.
+Provenance and unresolved counts are recorded in `tooling`, with no network
+fallback during generation. See the [source contract](../source/bugzilla).
 
 `generate` answers "which known vulnerabilities affect this release?" for one SBOM:
 

@@ -23,10 +23,7 @@ const slotNote = "GLSA range is restricted to a slot that can't be determined fr
 func Match(pkgs []sbom.Package, glsas []GLSA, arch string) []vuln.Finding {
 	// GLSAs name packages as "category/name"; an image may ship several
 	// versions (slots) of one package.
-	installed := map[string][]sbom.Package{}
-	for _, pkg := range pkgs {
-		installed[pkg.FullName()] = append(installed[pkg.FullName()], pkg)
-	}
+	installed := sbom.EbuildsByName(pkgs)
 
 	var findings []vuln.Finding
 	for _, advisory := range glsas {

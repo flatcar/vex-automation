@@ -5,158 +5,145 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/hashicorp/go-retryablehttp"
-	"golang.org/x/sync/errgroup"
 )
 
 const (
 	pageSize         = 100
-	maxPages         = 1000
-	commentBatchSize = 50
-	maxResponseBytes = 16 << 20
+	packageBatchSize = 25
+	maxRequests      = 100
 )
 
-// Client reads public data only. BaseURL can select a mirror or test server.
+// Client reads public report metadata. Requests are sequential and paced.
 type Client struct {
-	BaseURL    string
-	httpClient *http.Client
+	BaseURL  string
+	interval time.Duration
 }
 
-// Fetch reads every bug state and all comments, failing on incomplete input.
-func (c *Client) Fetch(ctx context.Context) (Snapshot, error) {
+// Fetch searches title substrings for the supplied qualified package names.
+// Search hits are candidates for local identity checks, not version verdicts.
+func (c *Client) Fetch(ctx context.Context, names []string) (Snapshot, error) {
 	base := strings.TrimRight(c.BaseURL, "/")
 	if base == "" {
 		base = DefaultBaseURL
 	}
-	if err := validateBaseURL(base); err != nil {
+	snapshot := Snapshot{SchemaVersion: 2, BaseURL: base, Packages: slices.Clone(names),
+		Fetched: time.Now().UTC(), Bugs: []Bug{}}
+	if err := snapshot.Validate(); err != nil {
 		return Snapshot{}, err
 	}
-	snapshot := Snapshot{SchemaVersion: 1, BaseURL: base, Product: Product, Component: Component, Started: time.Now().UTC()}
-	client := c.httpClient
-	if client == nil {
-		retry := retryablehttp.NewClient()
-		retry.Logger = nil
-		retry.RetryMax = 3
-		retry.HTTPClient.Timeout = 45 * time.Second
-		client = retry.StandardClient()
-	}
-	bugs, err := fetchBugs(ctx, client, base)
+	slices.Sort(snapshot.Packages)
+	snapshot.Packages = slices.Compact(snapshot.Packages)
+	// Stop on overload or transport failure instead of amplifying upstream load.
+	client := &http.Client{Timeout: 45 * time.Second}
+	bugs, err := c.search(ctx, client, base, snapshot.Packages)
 	if err != nil {
 		return Snapshot{}, err
 	}
-	if err := fetchComments(ctx, client, base, bugs); err != nil {
-		return Snapshot{}, err
-	}
-	snapshot.Bugs, snapshot.Complete, snapshot.Completed = bugs, true, time.Now().UTC()
+	snapshot.Bugs = bugs
+	snapshot.Fetched = time.Now().UTC()
 	return snapshot, snapshot.Validate()
 }
 
-func fetchBugs(ctx context.Context, client *http.Client, base string) ([]Bug, error) {
+func (c *Client) search(ctx context.Context, client *http.Client, base string, names []string) ([]Bug, error) {
+	interval := c.interval
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	var nextRequest time.Time
 	bugs := []Bug{}
-	lastID := 0
-	for page := 0; page < maxPages; page++ {
-		query := url.Values{
-			"product": {Product}, "component": {Component}, "limit": {strconv.Itoa(pageSize)},
-			"f1": {"bug_id"}, "o1": {"greaterthan"}, "v1": {strconv.Itoa(lastID)}, "order": {"bug_id"},
-			"include_fields": {"id,alias,summary,product,component,status,resolution,creation_time,last_change_time,url,see_also,dupe_of"},
-		}
-		var response struct {
-			Bugs *[]Bug `json:"bugs"`
-		}
-		if err := getJSON(ctx, client, base+"/rest/bug?"+query.Encode(), &response); err != nil {
-			return nil, err
-		}
-		if response.Bugs == nil {
-			return nil, fmt.Errorf("bugzilla: search response has no bugs array")
-		}
-		batch := *response.Bugs
-		if len(batch) == 0 {
-			return bugs, nil
-		}
-		for _, bug := range batch {
-			if bug.ID <= lastID {
-				return nil, fmt.Errorf("bugzilla: search did not advance beyond bug %d", lastID)
+	seen := map[int]bool{}
+	requests, remaining := 0, maxSnapshotBytes
+	for start := 0; start < len(names); start += packageBatchSize {
+		batch := names[start:min(start+packageBatchSize, len(names))]
+		lastID := 0
+		for {
+			if requests >= maxRequests {
+				return nil, fmt.Errorf("bugzilla: search exceeded %d requests", maxRequests)
 			}
-			lastID = bug.ID
-			bugs = append(bugs, bug)
-		}
-	}
-	return nil, fmt.Errorf("bugzilla: search exceeded %d pages", maxPages)
-}
-
-func fetchComments(ctx context.Context, client *http.Client, base string, bugs []Bug) error {
-	group, ctx := errgroup.WithContext(ctx)
-	group.SetLimit(4)
-	for start := 0; start < len(bugs); start += commentBatchSize {
-		batch := bugs[start:min(start+commentBatchSize, len(bugs))]
-		group.Go(func() error {
-			query := url.Values{"include_fields": {"bugs,comments,id,count,creation_time,text,is_private"}}
-			for _, bug := range batch {
-				query.Add("ids", strconv.Itoa(bug.ID))
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Until(nextRequest)):
 			}
-			var response struct {
-				Bugs map[string]struct {
-					Comments *[]Comment `json:"comments"`
-				} `json:"bugs"`
+			query := url.Values{
+				"product": {Product}, "component": {Component}, "summary": batch,
+				"limit": {strconv.Itoa(pageSize)}, "order": {"bug_id"},
+				"f1": {"bug_id"}, "o1": {"greaterthan"}, "v1": {strconv.Itoa(lastID)},
+				"include_fields": {"id,alias,summary,product,component,last_change_time,dupe_of"},
 			}
-			endpoint := fmt.Sprintf("%s/rest/bug/%d/comment?%s", base, batch[0].ID, query.Encode())
-			if err := getJSON(ctx, client, endpoint, &response); err != nil {
-				return err
+			page, bytesRead, err := searchPage(ctx, client, base+"/rest/bug?"+query.Encode(), remaining)
+			if err != nil {
+				return nil, fmt.Errorf("bugzilla: searching %s after report %d: %w", strings.Join(batch, ", "), lastID, err)
 			}
-			for i := range batch {
-				comments := response.Bugs[strconv.Itoa(batch[i].ID)].Comments
-				if comments == nil {
-					return fmt.Errorf("bugzilla: missing comments for bug %d", batch[i].ID)
+			nextRequest = time.Now().Add(interval)
+			requests++
+			remaining -= bytesRead
+			slog.Info("Bugzilla search", "requests", requests, "packages", len(batch), "reports", len(page))
+			if len(page) == 0 {
+				break
+			}
+			for _, bug := range page {
+				if bug.ID <= lastID {
+					return nil, fmt.Errorf("bugzilla: search did not advance beyond report %d", lastID)
 				}
-				batch[i].Comments = *comments
+				lastID = bug.ID
+				if !seen[bug.ID] {
+					bugs = append(bugs, bug)
+					seen[bug.ID] = true
+				}
 			}
-			return nil
-		})
+		}
 	}
-	return group.Wait()
+	slices.SortFunc(bugs, func(first, second Bug) int { return first.ID - second.ID })
+	return bugs, nil
 }
 
-func getJSON(ctx context.Context, client *http.Client, endpoint string, target any) error {
+func searchPage(ctx context.Context, client *http.Client, endpoint string, remaining int) ([]Bug, int, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", "flatcar-vex")
 	response, err := client.Do(request)
 	if err != nil {
-		return fmt.Errorf("bugzilla: GET: %w", err)
+		return nil, 0, err
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("bugzilla: GET returned HTTP %d", response.StatusCode)
+		return nil, 0, fmt.Errorf("HTTP %d (no automatic retry; Retry-After: %q)", response.StatusCode, response.Header.Get("Retry-After"))
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
+	data, err := io.ReadAll(io.LimitReader(response.Body, int64(remaining)+1))
 	if err != nil {
-		return fmt.Errorf("bugzilla: reading response: %w", err)
+		return nil, 0, err
 	}
-	if len(data) > maxResponseBytes {
-		return fmt.Errorf("bugzilla: response exceeds %d bytes", maxResponseBytes)
+	if len(data) > remaining {
+		return nil, 0, fmt.Errorf("search exceeds the %d-byte download budget", maxSnapshotBytes)
 	}
-	var envelope struct {
+	var result struct {
+		Bugs    []Bug             `json:"bugs"`
 		Error   bool              `json:"error"`
 		Message string            `json:"message"`
 		Faults  []json.RawMessage `json:"faults"`
 	}
-	if err := json.Unmarshal(data, &envelope); err != nil {
-		return fmt.Errorf("bugzilla: invalid JSON response: %w", err)
+	if err := json.Unmarshal(data, &result); err != nil {
+		return nil, 0, fmt.Errorf("invalid JSON response: %w", err)
 	}
-	if envelope.Error || len(envelope.Faults) > 0 {
-		return fmt.Errorf("bugzilla: API error %q (%d faults)", envelope.Message, len(envelope.Faults))
+	if result.Error || len(result.Faults) > 0 {
+		return nil, 0, fmt.Errorf("API error %q (%d faults)", result.Message, len(result.Faults))
 	}
-	if err := json.Unmarshal(data, target); err != nil {
-		return fmt.Errorf("bugzilla: invalid response fields: %w", err)
+	if result.Bugs == nil {
+		return nil, 0, fmt.Errorf("response has no reports array")
 	}
-	return nil
+	if err := validateBugs(result.Bugs); err != nil {
+		return nil, 0, err
+	}
+	return result.Bugs, len(data), nil
 }
