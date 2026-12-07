@@ -77,8 +77,9 @@ func changeKind(pkg packageID, oldVersions, newVersions []string) (string, error
 	return "updated", nil
 }
 
-// installedPackages maps each package to its sorted versions, including
-// modules whose version, such as "(devel)", the SBOM loader skipped.
+// installedPackages maps each package to its versions, sorted by
+// versionOrder, including modules whose version, such as "(devel)", the SBOM
+// loader skipped.
 func installedPackages(doc sbom.Document) map[packageID][]string {
 	packages := map[packageID][]string{}
 	for _, pkg := range slices.Concat(doc.Ebuilds, doc.Modules) {
@@ -91,8 +92,16 @@ func installedPackages(doc sbom.Document) map[packageID][]string {
 		}
 	}
 	for pkg, versions := range packages {
+		// Sorting lexically first keeps the order deterministic when a
+		// version, such as a malformed ebuild version, does not compare.
 		slices.Sort(versions)
-		packages[pkg] = slices.Compact(versions)
+		versions = slices.Compact(versions)
+		compare := versionOrder(pkg)
+		slices.SortStableFunc(versions, func(a, b string) int {
+			order, _ := compare(a, b)
+			return order
+		})
+		packages[pkg] = versions
 	}
 	return packages
 }

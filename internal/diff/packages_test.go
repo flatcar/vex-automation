@@ -118,6 +118,20 @@ func TestComparePackagesOrdersModulesBySemver(t *testing.T) {
 	}
 }
 
+func TestComparePackagesIgnoresOrderOfMalformedVersions(t *testing.T) {
+	ebuilds := func(versions ...string) map[string]sbom.Document {
+		var doc sbom.Document
+		for _, v := range versions {
+			doc.Ebuilds = append(doc.Ebuilds, sbom.Package{Ecosystem: sbom.Ebuild, Category: "dev-libs", Name: "foo", Version: v})
+		}
+		return map[string]sbom.Document{"image": doc}
+	}
+	changes, err := ComparePackages(ebuilds("1.5_bad", "1.9", "1.10", "1.5_bad"), ebuilds("1.10", "1.5_bad", "1.9"))
+	if err != nil || len(changes) != 0 {
+		t.Fatalf("changes = %v, err = %v, want none", changes, err)
+	}
+}
+
 func TestComparePackagesModuleEdgeCases(t *testing.T) {
 	module := func(ecosystem sbom.Ecosystem, name, version string) sbom.Package {
 		return sbom.Package{Ecosystem: ecosystem, Name: name, Version: version}
@@ -133,6 +147,10 @@ func TestComparePackagesModuleEdgeCases(t *testing.T) {
 			module(sbom.Golang, sbom.GoStdlib, "1.27rc1"),
 			module(sbom.Golang, "shared", "2.0.0"),
 			module(sbom.Cargo, "shared", "1.0.0"),
+			module(sbom.Golang, "example.com/multi", "v1.1.12"),
+			module(sbom.Golang, "example.com/multi", "v1.1.7"),
+			module(sbom.Golang, "example.com/multi", "v1.1.11"),
+			module(sbom.Golang, "example.com/multi", "v1.1.7"),
 		},
 		Skipped: []sbom.SkippedPackage{{Version: "(devel)", Ecosystem: sbom.Golang, Module: "example.com/devel"}},
 	}
@@ -144,7 +162,7 @@ func TestComparePackagesModuleEdgeCases(t *testing.T) {
 	for _, c := range changes {
 		got = append(got, fmt.Sprintf("%s %s %s %v->%v", c.Ecosystem, c.Package, c.Kind, c.Old, c.New))
 	}
-	want := "[golang example.com/devel downgraded [v1.2.3]->[(devel)] cargo shared downgraded [2.0.0]->[1.0.0] golang shared updated [1.0.0]->[2.0.0] golang stdlib updated [1.26.4]->[1.27rc1]]"
+	want := "[golang example.com/devel downgraded [v1.2.3]->[(devel)] golang example.com/multi added []->[v1.1.7 v1.1.11 v1.1.12] cargo shared downgraded [2.0.0]->[1.0.0] golang shared updated [1.0.0]->[2.0.0] golang stdlib updated [1.26.4]->[1.27rc1]]"
 	if fmt.Sprint(got) != want {
 		t.Fatalf("changes = %v, want %s", got, want)
 	}
