@@ -126,8 +126,9 @@ func installedPackages(doc sbom.Document) map[packageID][]string {
 	return packages
 }
 
-// versionOrder returns how versions of pkg compare. A version that does
-// not fit the order, such as "(devel)", sorts below all others.
+// versionOrder returns how versions of pkg compare. An ebuild version that
+// does not parse is an error; a module version that does not fit the order,
+// such as "(devel)", sorts below all others.
 func versionOrder(pkg packageID) func(a, b string) (int, error) {
 	switch {
 	case pkg.ecosystem == sbom.Ebuild:
