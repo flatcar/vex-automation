@@ -34,6 +34,7 @@ func TestFetchScopesAndPaginatesSearches(t *testing.T) {
 	for index := range 26 {
 		names = append(names, fmt.Sprintf("dev-libs/package%d", index))
 	}
+	names[0] = "acct-user/_service"
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
@@ -58,7 +59,7 @@ func TestFetchScopesAndPaginatesSearches(t *testing.T) {
 		}
 		bugs := []Bug{}
 		if query.Get("v1") == "0" {
-			bugs = append(bugs, testBug(123, "dev-libs/package0: issue"))
+			bugs = append(bugs, testBug(123, names[0]+": issue"))
 		} else if query.Get("v1") != "123" {
 			t.Errorf("cursor = %s", query.Get("v1"))
 		}
@@ -367,6 +368,7 @@ func TestPackageTitleContract(t *testing.T) {
 		{"<dev-libs/openssl-{3.5.10,4.1.1}: vulnerabilities", "dev-libs/openssl"},
 		{"<dev-libs/openssl-3.5.9:0/3: issue", "dev-libs/openssl"},
 		{"dev-libs/libsigc++: issue", "dev-libs/libsigc++"},
+		{"acct-user/_service: issue", "acct-user/_service"},
 		{"dev-libs/openssl:0/3: issue", "dev-libs/openssl"},
 		{"dev-libs/openssl: issue", "dev-libs/openssl"},
 		{"dev-libs/openssl: CVE-2026-1234, CVE-2026-5678", "dev-libs/openssl"},
@@ -393,6 +395,7 @@ func TestUnsupportedTitlesRemainUnresolved(t *testing.T) {
 		"dev-libs/openssl: OpenSSL and TLS certificate validation issue",
 		"dev-libs/openssl: affects OpenSSL (stable) and LibreSSL",
 		"dev-libs/openssl: see dev-libs/libressl",
+		"dev-libs/openssl: see acct-user/_service",
 		"dev-libs/openssl: see https://example.org/advisory",
 		"dev-libs/openssl: OpenSSL versions before 3.0 and LibreSSL",
 		"dev-libs/openssl: openssl/libressl security vulnerabilities",
