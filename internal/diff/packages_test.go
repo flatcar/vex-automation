@@ -64,8 +64,8 @@ func TestComparePackagesRejectsBlankModuleVersions(t *testing.T) {
 		return sbom.Document{Skipped: []sbom.SkippedPackage{{Version: version, Ecosystem: sbom.Golang, Module: "example.com/mod"}}}
 	}
 	_, err := ComparePackages(map[string]sbom.Document{"image": module("v1.2.3")}, map[string]sbom.Document{"image": module("")})
-	if err == nil || !strings.Contains(err.Error(), "example.com/mod") {
-		t.Fatalf("err = %v, want it to name example.com/mod", err)
+	if want := "comparing versions of golang package example.com/mod in image: blank version"; err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
 	}
 
 	// A blank version in both releases is not ranked.

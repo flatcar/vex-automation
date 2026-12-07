@@ -39,7 +39,7 @@ func ComparePackages(oldComponents, newComponents map[string]sbom.Document) ([]P
 		for pkg := range union(oldPackages, newPackages) {
 			kind, err := changeKind(pkg, oldPackages[pkg], newPackages[pkg])
 			if err != nil {
-				return nil, fmt.Errorf("comparing versions of %s: %w", pkg.name, err)
+				return nil, fmt.Errorf("comparing versions of %s package %s in %s: %w", pkg.ecosystem, pkg.name, component, err)
 			}
 			if kind != "" {
 				changes = append(changes, PackageChange{Component: component, Package: pkg.name, Ecosystem: pkg.ecosystem, Kind: kind,
