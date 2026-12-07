@@ -128,6 +128,9 @@ func TestDiffPackagesCmdReadsSBOMsAndSingleFiles(t *testing.T) {
 	writeTestFile(t, filepath.Join(brokenSBOMDir, "flatcar_production_image_sbom.json"), "not JSON")
 	qlist := filepath.Join(dir, "qlist.txt")
 	writeTestFile(t, qlist, "sys-apps/systemd-255.4\nsys-devel/gcc-14.3.1\n")
+	// Against a directory, a single file is the component its name gives.
+	namedList := filepath.Join(dir, "flatcar_production_image.txt")
+	writeTestFile(t, namedList, "sys-apps/systemd-255.4\nsys-devel/gcc-14.3.1\n")
 
 	for _, tc := range []struct {
 		oldPath, newPath, want string
@@ -136,6 +139,7 @@ func TestDiffPackagesCmdReadsSBOMsAndSingleFiles(t *testing.T) {
 		{qlist, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 		{qlist, filepath.Join(newDir, "flatcar_production_image_sbom.json"), "[{flatcar_production_image app-containers/docker ebuild added [] [28.0]} {flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]} {flatcar_production_image sys-devel/gcc ebuild removed [14.3.1] []}]"},
 		{oldDir, sbomOnlyDir, "[{flatcar_production_image app-containers/docker ebuild updated [27.0] [28.0]} {flatcar_production_image example.com/dev golang removed [v1.2.3] []} {flatcar_production_image example.com/mod golang updated [v1.9.0] [v1.10.0]} {flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
+		{namedList, newDir, "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 		{filepath.Join(oldDir, "flatcar_production_image_packages.txt"), newDir, "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 		{filepath.Join(oldDir, "flatcar_production_image_packages.txt"), brokenSBOMDir, "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]} {flatcar_production_image sys-devel/gcc ebuild removed [14.3.1] []}]"},
 	} {
