@@ -15,6 +15,11 @@ pipeline handles its CVEs. A Go module whose version is `(devel)` can't be looke
 either, so it is skipped by name, which lets `diff` say "this module could not be
 checked" rather than "this module is clean".
 
+`LoadPackageList` reads the `*_packages.txt` lists Flatcar publishes next to each image, OEM
+and sysext, one `category/name-version::repository` per line, into `Document.Ebuilds`. The
+version is matched with Portage's grammar, so `font-adobe-100dpi-1.0.4` splits before
+`1.0.4`. A line that does not match fails the load instead of being skipped.
+
 Go module purls are normalized the way OSV.dev expects: a `#v4` subpath becomes the
 module path suffix `/v4`, and Syft's Go stdlib version `go1.25.3-X:nodwarf5` becomes
 `1.25.3` (with the experiment suffix, OSV.dev would read it as a pre-release of 1.25.3,
