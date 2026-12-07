@@ -97,7 +97,9 @@ func installedPackages(doc sbom.Document) map[packageID][]string {
 		compare := versionOrder(pkg)
 		parses := func(v string) bool { _, err := compare(v, v); return err == nil }
 		// Versions that do not parse, such as malformed ebuild versions, go
-		// first in lexical order, so the order stays consistent.
+		// first in lexical order, so the order stays consistent. This only
+		// orders the list: changeKind still fails on such a version when a
+		// package's versions changed between releases that both have it.
 		slices.SortStableFunc(versions, func(a, b string) int {
 			switch aParses, bParses := parses(a), parses(b); {
 			case !aParses && !bParses:
