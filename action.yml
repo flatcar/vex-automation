@@ -1,0 +1,52 @@
+name: Setup flatcar-vex
+description: Installs the flatcar-vex CLI from a GitHub release and adds it to PATH.
+
+inputs:
+  version:
+    description: Release to install, e.g. v2.3.0, or "latest".
+    default: latest
+  token:
+    description: Token used to download the release.
+    default: ${{ github.token }}
+
+outputs:
+  version:
+    description: The installed release tag.
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        VERSION: ${{ inputs.version }}
+        REPO: flatcar/vex-automation
+      run: |
+        set -euo pipefail
+        if [ "$VERSION" = latest ]; then
+          VERSION=$(gh release view --repo "$REPO" --json tagName --jq .tagName)
+        else
+          VERSION="v${VERSION#v}"
+        fi
+        case "$RUNNER_OS" in
+          Linux) os=linux ext=tar.gz ;;
+          macOS) os=darwin ext=tar.gz ;;
+          Windows) os=windows ext=zip ;;
+          *) echo "::error::unsupported runner OS $RUNNER_OS"; exit 1 ;;
+        esac
+        case "$RUNNER_ARCH" in
+          X64) arch=amd64 ;;
+          ARM64) arch=arm64 ;;
+          *) echo "::error::unsupported runner arch $RUNNER_ARCH"; exit 1 ;;
+        esac
+        asset="flatcar-vex_${VERSION#v}_${os}_${arch}.${ext}"
+        dir="$RUNNER_TEMP/flatcar-vex"
+        mkdir -p "$dir"
+        cd "$dir"
+        gh release download "$VERSION" --repo "$REPO" --clobber --pattern "$asset" --pattern checksums.txt
+        grep " $asset\$" checksums.txt | shasum -a 256 -c
+        if [ "$ext" = zip ]; then 7z x -y "$asset" >/dev/null; else tar -xzf "$asset"; fi
+        echo "$dir" >> "$GITHUB_PATH"
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"

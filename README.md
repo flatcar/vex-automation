@@ -52,6 +52,18 @@ sudo pacman -U ./flatcar-vex-2.1.0-1-x86_64.pkg.tar.zst     # Arch
 On other distributions (e.g. Gentoo), unpack the `linux` archive and put `flatcar-vex`
 on your `PATH`. The binary is static and has no runtime dependencies.
 
+### Using it in GitHub Actions
+
+This repository is also a setup action. It downloads a release for the runner's OS and
+architecture, verifies it against `checksums.txt` and adds `flatcar-vex` to `PATH`:
+
+```yaml
+- uses: flatcar/vex-automation@main # or a release tag newer than v2.3.0
+  with:
+    version: v2.3.0 # default: latest
+- run: flatcar-vex --help
+```
+
 ### Building from source
 
 This project is written in Go (see `go.mod` for the required version) and builds the
