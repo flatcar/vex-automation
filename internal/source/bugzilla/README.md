@@ -33,7 +33,8 @@ synchronization. Share the snapshot across jobs instead of syncing per release
 or package. Separate cache files/processes do not coordinate.
 
 Search advances by ascending report ID and continues until an empty page, even
-after a short page. API faults, malformed responses and unusable records fail
+after a short page. Overlapping batches retain the report with the newest
+modification time. API faults, malformed responses and unusable records fail
 the operation. Only a validated snapshot replaces the old file; failed refreshes
 leave it unchanged. The searches are not an atomic upstream database snapshot.
 New public snapshots use mode `0644`; replacements preserve existing permission

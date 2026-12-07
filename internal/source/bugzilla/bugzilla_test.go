@@ -97,6 +97,38 @@ func TestFetchRejectsUnscopedAndIncompleteSearches(t *testing.T) {
 	}
 }
 
+func TestFetchKeepsNewestOverlappingReport(t *testing.T) {
+	older := testBug(123, "dev-libs/libz: issue", "CVE-2026-1234")
+	newer := testBug(123, "dev-libs/libz: corrected issue", "CVE-2026-5678")
+	newer.Modified = older.Modified.Add(time.Minute)
+	for _, reports := range [][]Bug{{older, newer}, {newer, older}} {
+		t.Run(reports[0].Alias[0], func(t *testing.T) {
+			batch := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				bugs := []Bug{}
+				if r.URL.Query().Get("v1") == "0" {
+					bugs = append(bugs, reports[batch])
+					batch++
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"bugs": bugs})
+			}))
+			defer server.Close()
+			names := []string{"dev-libs/lib", "dev-libs/libz"}
+			for index := range 24 {
+				names = append(names, fmt.Sprintf("dev-libs/liba%d", index))
+			}
+			snapshot, err := (&Client{BaseURL: server.URL, interval: time.Nanosecond}).Fetch(t.Context(), names)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if batch != 2 || len(snapshot.Bugs) != 1 || snapshot.Bugs[0].Summary != newer.Summary ||
+				!slices.Equal(snapshot.Bugs[0].Alias, newer.Alias) || !snapshot.Bugs[0].Modified.Equal(newer.Modified) {
+				t.Fatalf("newest overlapping metadata lost: %+v", snapshot)
+			}
+		})
+	}
+}
+
 func TestFetchRejectsRepeatedPages(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"bugs": []Bug{testBug(123, "sys-fs/fuse: issue")}})
