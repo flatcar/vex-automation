@@ -392,6 +392,17 @@ func TestSnapshotExtensionKeepsNewerReportMetadata(t *testing.T) {
 	}
 }
 
+func TestSnapshotExtensionKeepsNewerCachedMetadata(t *testing.T) {
+	previous := testSnapshot(testBug(123, "sys-libs/zlib: corrected scope", "CVE-2026-5678"))
+	current := testSnapshot(testBug(123, "dev-libs/openssl: stale scope", "CVE-2026-1234"))
+	previous.Bugs[0].Modified = current.Bugs[0].Modified.Add(time.Minute)
+	current.Extend(previous)
+	if len(current.Bugs) != 1 || current.Bugs[0].Summary != previous.Bugs[0].Summary ||
+		!slices.Equal(current.Bugs[0].Alias, previous.Bugs[0].Alias) || !current.Fetched.Equal(previous.Fetched) {
+		t.Fatalf("expansion discarded newer cached metadata or renewed its age: %+v", current)
+	}
+}
+
 func TestPackageTitleContract(t *testing.T) {
 	for _, test := range []struct{ summary, name string }{
 		{"sys-libs/zlib: out-of-bounds read/write", "sys-libs/zlib"},

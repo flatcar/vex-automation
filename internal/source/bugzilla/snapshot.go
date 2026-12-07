@@ -140,20 +140,28 @@ func (snapshot *Snapshot) Extend(previous Snapshot) {
 	slices.Sort(snapshot.Packages)
 	snapshot.Packages = slices.Compact(snapshot.Packages)
 
-	// Overlapping searches can return the same bug; the new search wins.
-	currentBugIDs := map[int]bool{}
-	for _, bug := range snapshot.Bugs {
-		currentBugIDs[bug.ID] = true
-	}
-	for _, bug := range previous.Bugs {
-		if !currentBugIDs[bug.ID] {
-			snapshot.Bugs = append(snapshot.Bugs, bug)
-		}
-	}
-	slices.SortFunc(snapshot.Bugs, func(first, second Bug) int { return first.ID - second.ID })
+	snapshot.Bugs = mergeReports(snapshot.Bugs, previous.Bugs)
 
 	// A new package search must not renew the lifetime of the reused records.
 	snapshot.Fetched = previous.Fetched
+}
+
+func mergeReports(groups ...[]Bug) []Bug {
+	bugsByID := map[int]Bug{}
+	for _, bugs := range groups {
+		for _, bug := range bugs {
+			previous, found := bugsByID[bug.ID]
+			if !found || bug.Modified.After(previous.Modified) {
+				bugsByID[bug.ID] = bug
+			}
+		}
+	}
+	bugs := make([]Bug, 0, len(bugsByID))
+	for _, bug := range bugsByID {
+		bugs = append(bugs, bug)
+	}
+	slices.SortFunc(bugs, func(first, second Bug) int { return first.ID - second.ID })
+	return bugs
 }
 
 // Load validates a snapshot and identifies its exact bytes by SHA-256.

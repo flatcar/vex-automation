@@ -68,7 +68,7 @@ func (client *Client) search(ctx context.Context, baseURL string, packageNames [
 	var nextRequestAt time.Time
 	requestCount := 0
 	remainingBytes := maxSnapshotBytes
-	bugsByID := map[int]Bug{}
+	bugs := []Bug{}
 
 	for batch := range slices.Chunk(packageNames, packageBatchSize) {
 		lastBugID := 0
@@ -114,19 +114,11 @@ func (client *Client) search(ctx context.Context, baseURL string, packageNames [
 					return nil, fmt.Errorf("bugzilla: search did not advance beyond report %d", lastBugID)
 				}
 				lastBugID = bug.ID
-				previous, found := bugsByID[bug.ID]
-				if !found || bug.Modified.After(previous.Modified) {
-					bugsByID[bug.ID] = bug
-				}
+				bugs = append(bugs, bug)
 			}
 		}
 	}
-	bugs := make([]Bug, 0, len(bugsByID))
-	for _, bug := range bugsByID {
-		bugs = append(bugs, bug)
-	}
-	slices.SortFunc(bugs, func(first, second Bug) int { return first.ID - second.ID })
-	return bugs, nil
+	return mergeReports(bugs), nil
 }
 
 func searchPage(ctx context.Context, endpoint string, remainingBytes int) ([]Bug, int, error) {

@@ -28,13 +28,14 @@ An existing source-matching snapshot covering the requested inventory is reused
 for 24 hours by default, with **zero requests**, unless `--max-age=0` is given.
 While a cache is fresh, inventory expansion searches only previously unsearched
 packages and merges their hits without resetting the older records' age.
+Both cache expansion and overlapping search batches retain the newest observed
+report modification, even if a later response contains older metadata.
 Expired caches trigger a scoped metadata refresh, not modification-delta
 synchronization. Share the snapshot across jobs instead of syncing per release
 or package. Separate cache files/processes do not coordinate.
 
 Search advances by ascending report ID and continues until an empty page, even
-after a short page. Overlapping batches retain the report with the newest
-modification time. API faults, malformed responses and unusable records fail
+after a short page. API faults, malformed responses and unusable records fail
 the operation. Only a validated snapshot replaces the old file; failed refreshes
 leave it unchanged. The searches are not an atomic upstream database snapshot.
 New public snapshots use mode `0644`; replacements preserve existing permission
