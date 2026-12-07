@@ -34,7 +34,9 @@ component, only the kinds both have are compared, as an SBOM and a package
 list do not list the same ebuilds; with none in common, only ebuilds are
 compared. A single file is an SPDX SBOM if its name ends in ".json", else
 a package list ("category/name-version" per line, as written by
-"qlist -Iv"). Two single files are compared as the same component.
+"qlist -Iv"). Two single files are compared as the same component. Against
+a directory, a single file is the component its name gives, e.g.
+"oem-azure_packages.txt" or "oem-azure.txt" is "oem-azure".
 
 --format json (the default) lists every change per component. --format
 markdown writes a human-readable report in the style of package-helpers'
@@ -62,6 +64,9 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 			summarize := format == "markdown" && !allPackages
 			removed := onlyIn(oldSources, newSources, ignoreMissing || summarize)
 			added := onlyIn(newSources, oldSources, ignoreMissing || summarize)
+			if ignoreMissing && len(oldSources) == 0 {
+				return fmt.Errorf("the releases have no component in common: the old one has %s, the new one %s", strings.Join(removed, ", "), strings.Join(added, ", "))
+			}
 			if ignoreMissing || !summarize {
 				removed, added = nil, nil
 			}

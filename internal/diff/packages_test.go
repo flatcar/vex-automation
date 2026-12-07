@@ -59,6 +59,25 @@ func TestComparePackagesRejectsUnparseableVersions(t *testing.T) {
 	}
 }
 
+func TestComparePackagesRejectsBlankModuleVersions(t *testing.T) {
+	module := func(version string) sbom.Document {
+		return sbom.Document{Skipped: []sbom.SkippedPackage{{Version: version, Ecosystem: sbom.Golang, Module: "example.com/mod"}}}
+	}
+	_, err := ComparePackages(map[string]sbom.Document{"image": module("v1.2.3")}, map[string]sbom.Document{"image": module("")})
+	if err == nil || !strings.Contains(err.Error(), "example.com/mod") {
+		t.Fatalf("err = %v, want it to name example.com/mod", err)
+	}
+
+	// A blank version in both releases is not ranked.
+	oldDoc, newDoc := module(""), module("")
+	oldDoc.Modules = []sbom.Package{{Ecosystem: sbom.Golang, Name: "example.com/mod", Version: "v1.2.4"}}
+	newDoc.Modules = []sbom.Package{{Ecosystem: sbom.Golang, Name: "example.com/mod", Version: "v1.2.3"}}
+	changes, err := ComparePackages(map[string]sbom.Document{"image": oldDoc}, map[string]sbom.Document{"image": newDoc})
+	if err != nil || len(changes) != 1 || changes[0].Kind != "downgraded" {
+		t.Fatalf("changes = %v, err = %v, want example.com/mod downgraded", changes, err)
+	}
+}
+
 func TestComparePackagesWithNilRelease(t *testing.T) {
 	changes, err := ComparePackages(nil, map[string]sbom.Document{"image": ebuilds("a/b@1")})
 	if err != nil || len(changes) != 1 || changes[0].Kind != "added" {

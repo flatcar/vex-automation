@@ -353,8 +353,9 @@ Add `--all-packages` to list every package of such a component instead, e.g.
 `--old` and `--new` also take SBOMs and single files. A directory may hold
 `<component>_sbom.json` SPDX SBOMs next to the package lists; both files of a component are
 merged. A single `.json` file is read as an SPDX SBOM, any other file as a package list, with
-or without the `::repository` suffix (so `qlist -Iv` output works), and two single files are
-compared as one component. SBOMs add the golang and cargo modules compiled into binaries,
+or without the `::repository` suffix (so `qlist -Iv` output works). Two single files are
+compared as one component; against a directory, a single file is the component its name
+gives, e.g. `oem-azure_packages.txt` or `oem-azure.txt` is `oem-azure`. SBOMs add the golang and cargo modules compiled into binaries,
 which package lists do not have, ordered by semver (the Go standard library and toolchain
 by Go's own release order). An SBOM and a package list do not list the same ebuilds, so if
 the releases have different files for a component, only the kinds both have are compared,

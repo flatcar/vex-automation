@@ -2,6 +2,7 @@ package diff
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	goversion "go/version"
 	"maps"
@@ -61,6 +62,14 @@ func changeKind(pkg packageID, oldVersions, newVersions []string) (string, error
 		return "added", nil
 	case len(newVersions) == 0:
 		return "removed", nil
+	}
+	// A blank version, e.g. an empty SPDX versionInfo, is unknown, so it is
+	// not ranked, and a release with no other version cannot be compared.
+	isBlank := func(v string) bool { return strings.TrimSpace(v) == "" }
+	oldVersions = slices.DeleteFunc(slices.Clone(oldVersions), isBlank)
+	newVersions = slices.DeleteFunc(slices.Clone(newVersions), isBlank)
+	if len(oldVersions) == 0 || len(newVersions) == 0 {
+		return "", errors.New("blank version")
 	}
 	compare := versionOrder(pkg)
 	oldNewest, err := newest(oldVersions, compare)

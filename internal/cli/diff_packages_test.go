@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/flatcar/vex-automation/internal/diff"
@@ -86,6 +87,12 @@ func TestDiffPackagesCmdMarkdown(t *testing.T) {
 		if out, err := execDiffPackages(t, oldDir, newDir, "--format", "markdown", args); err != nil || out != want {
 			t.Errorf("%s with an unreadable component only one release has: out = %q, err = %v, want %q", args, out, err, want)
 		}
+	}
+
+	other := filepath.Join(dir, "qlist.txt")
+	writeTestFile(t, other, "sys-apps/systemd-255.4\n")
+	if _, err := execDiffPackages(t, other, newDir, "--ignore-missing-components"); err == nil || !strings.Contains(err.Error(), "no component in common") {
+		t.Fatalf("--ignore-missing-components without a component in common: err = %v", err)
 	}
 
 	if _, err := execDiffPackages(t, oldDir, newDir, "--format", "html"); err == nil || err.Error() != `--format must be json or markdown, got "html"` {
