@@ -57,8 +57,14 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 			if isFile(oldPath) && isFile(newPath) {
 				oldSources = map[string]sources{componentName(newPath): oldSources[componentName(oldPath)]}
 			}
-			removed := onlyIn(oldSources, newSources, ignoreMissing)
-			added := onlyIn(newSources, oldSources, ignoreMissing)
+			// A markdown summary shows a component that only one release has
+			// on one line, so its files are not loaded.
+			summarize := format == "markdown" && !allPackages
+			removed := onlyIn(oldSources, newSources, ignoreMissing || summarize)
+			added := onlyIn(newSources, oldSources, ignoreMissing || summarize)
+			if ignoreMissing || !summarize {
+				removed, added = nil, nil
+			}
 			oldComponents, newComponents, err := loadSharedSources(oldSources, newSources)
 			if err != nil {
 				return err
@@ -69,9 +75,6 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 			}
 			if format == "json" {
 				return writeJSON(cmd, outPath, changes)
-			}
-			if allPackages {
-				removed, added = nil, nil
 			}
 			return writeOutput(cmd, outPath, []byte(diff.FormatPackageChanges(changes, removed, added)))
 		},
@@ -215,17 +218,16 @@ func isFile(path string) bool {
 }
 
 // onlyIn returns the components of a that b does not have, sorted. With
-// remove set, it deletes them from a instead.
+// remove set, it also deletes them from a.
 func onlyIn[V any](a, b map[string]V, remove bool) []string {
 	var names []string
 	for name := range a {
 		if _, ok := b[name]; ok {
 			continue
 		}
+		names = append(names, name)
 		if remove {
 			delete(a, name)
-		} else {
-			names = append(names, name)
 		}
 	}
 	slices.Sort(names)

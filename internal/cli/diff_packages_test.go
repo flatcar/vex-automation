@@ -77,10 +77,15 @@ func TestDiffPackagesCmdMarkdown(t *testing.T) {
 		}
 	}
 
-	// A component that is ignored is not read.
+	// A component that is ignored or summarized on one line is not read.
 	writeTestFile(t, filepath.Join(newDir, "oem-new_sbom.json"), "not JSON")
-	if out, err := execDiffPackages(t, oldDir, newDir, "--format", "markdown", "--ignore-missing-components"); err != nil || out != "No package changes.\n" {
-		t.Errorf("--ignore-missing-components with an unreadable ignored file: out = %q, err = %v", out, err)
+	for args, want := range map[string]string{
+		"--ignore-missing-components": "No package changes.\n",
+		"--all-packages=false":        "* removed\n  * oem-old: removed.\n* added\n  * oem-new: added.\n",
+	} {
+		if out, err := execDiffPackages(t, oldDir, newDir, "--format", "markdown", args); err != nil || out != want {
+			t.Errorf("%s with an unreadable component only one release has: out = %q, err = %v, want %q", args, out, err, want)
+		}
 	}
 
 	if _, err := execDiffPackages(t, oldDir, newDir, "--format", "html"); err == nil || err.Error() != `--format must be json or markdown, got "html"` {
