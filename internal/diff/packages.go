@@ -92,12 +92,21 @@ func installedPackages(doc sbom.Document) map[packageID][]string {
 		}
 	}
 	for pkg, versions := range packages {
-		// Sorting lexically first keeps the order deterministic when a
-		// version, such as a malformed ebuild version, does not compare.
 		slices.Sort(versions)
 		versions = slices.Compact(versions)
 		compare := versionOrder(pkg)
+		parses := func(v string) bool { _, err := compare(v, v); return err == nil }
+		// Versions that do not parse, such as malformed ebuild versions, go
+		// first in lexical order, so the order stays consistent.
 		slices.SortStableFunc(versions, func(a, b string) int {
+			switch aParses, bParses := parses(a), parses(b); {
+			case !aParses && !bParses:
+				return 0
+			case !aParses:
+				return -1
+			case !bParses:
+				return 1
+			}
 			order, _ := compare(a, b)
 			return order
 		})

@@ -118,7 +118,7 @@ func TestComparePackagesOrdersModulesBySemver(t *testing.T) {
 	}
 }
 
-func TestComparePackagesIgnoresOrderOfMalformedVersions(t *testing.T) {
+func TestComparePackagesOrdersMalformedVersionsFirst(t *testing.T) {
 	ebuilds := func(versions ...string) map[string]sbom.Document {
 		var doc sbom.Document
 		for _, v := range versions {
@@ -129,6 +129,10 @@ func TestComparePackagesIgnoresOrderOfMalformedVersions(t *testing.T) {
 	changes, err := ComparePackages(ebuilds("1.5_bad", "1.9", "1.10", "1.5_bad"), ebuilds("1.10", "1.5_bad", "1.9"))
 	if err != nil || len(changes) != 0 {
 		t.Fatalf("changes = %v, err = %v, want none", changes, err)
+	}
+	changes, err = ComparePackages(ebuilds(), ebuilds("1.10", "1.5_bad", "1.9", "1.0_bad"))
+	if want := "[{image dev-libs/foo ebuild added [] [1.0_bad 1.5_bad 1.9 1.10]}]"; err != nil || fmt.Sprint(changes) != want {
+		t.Fatalf("changes = %v, err = %v, want %s", changes, err, want)
 	}
 }
 
