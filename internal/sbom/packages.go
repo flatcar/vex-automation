@@ -13,7 +13,7 @@ import (
 // hyphen and digits, such as "media-fonts/font-adobe-100dpi-1.0.4", is
 // split at the right hyphen.
 var packageListLine = regexp.MustCompile(
-	`^([^/\s]+)/(\S+?)-(\d+(?:\.\d+)*[a-z]?(?:_(?:pre|p|beta|alpha|rc)\d*)*(?:-r\d+)?)(?:::\S+)?$`,
+	`^([^/\s]+)/([^\s:]+?)-(\d+(?:\.\d+)*[a-z]?(?:_(?:pre|p|beta|alpha|rc)\d*)*(?:-r\d+)?)(?:::\S+)?$`,
 )
 
 // LoadPackageList reads a "*_packages.txt" file that Flatcar publishes

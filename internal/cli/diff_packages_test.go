@@ -102,6 +102,8 @@ func TestDiffPackagesCmdReadsSBOMsAndSingleFiles(t *testing.T) {
 	}{
 		{oldDir, newDir, "[{flatcar_production_image example.com/dev golang downgraded [v1.2.3] [(devel)]} {flatcar_production_image example.com/mod golang updated [v1.9.0] [v1.10.0]} {flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 		{qlist, filepath.Join(newDir, "flatcar_production_image_packages.txt"), "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
+		{qlist, filepath.Join(newDir, "flatcar_production_image_sbom.json"), "[{flatcar_production_image sys-apps/systemd ebuild removed [255.4] []}]"},
+		{filepath.Join(oldDir, "flatcar_production_image_packages.txt"), newDir, "[{flatcar_production_image sys-apps/systemd ebuild updated [255.4] [256.1]}]"},
 	} {
 		out, err := execDiffPackages(t, tc.oldPath, tc.newPath)
 		if err != nil {

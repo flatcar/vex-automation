@@ -356,7 +356,8 @@ merged. A single `.json` file is read as an SPDX SBOM, any other file as a packa
 or without the `::repository` suffix (so `qlist -Iv` output works), and two single files are
 compared as one component. SBOMs add the golang and cargo modules compiled into binaries,
 which package lists do not have, ordered by semver (the Go standard library and toolchain
-by Go's own release order):
+by Go's own release order). If only one release has an SBOM for a component, its modules are
+not compared, with a warning, rather than all reported as added or removed:
 
 ```console
 $ ./bin/flatcar-vex diff-packages --format markdown \

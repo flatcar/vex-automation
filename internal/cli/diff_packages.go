@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,7 +28,8 @@ for the Go standard library and toolchain).
 --old and --new are each a directory or a single file. A directory is read
 for the "<component>_packages.txt" files Flatcar publishes next to each
 image, OEM and sysext, and "<component>_sbom.json" SPDX SBOMs; both files of
-one component are merged. A single file is an SPDX SBOM if its name ends in
+one component are merged. If only one release has an SBOM for a component,
+its golang and cargo modules are not compared. A single file is an SPDX SBOM if its name ends in
 ".json", else a package list ("category/name-version" per line, as written
 by "qlist -Iv"). Two single files are compared as the same component.
 
@@ -41,17 +43,19 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 			if format != "json" && format != "markdown" {
 				return fmt.Errorf("--format must be json or markdown, got %q", format)
 			}
-			oldComponents, err := loadComponents(oldPath)
+			oldComponents, oldSBOMs, err := loadComponents(oldPath)
 			if err != nil {
 				return err
 			}
-			newComponents, err := loadComponents(newPath)
+			newComponents, newSBOMs, err := loadComponents(newPath)
 			if err != nil {
 				return err
 			}
 			if isFile(oldPath) && isFile(newPath) {
 				oldComponents = map[string]sbom.Document{componentName(newPath): oldComponents[componentName(oldPath)]}
+				oldSBOMs = map[string]bool{componentName(newPath): oldSBOMs[componentName(oldPath)]}
 			}
+			compareEbuildsOnlyWithoutBothSBOMs(oldComponents, newComponents, oldSBOMs, newSBOMs)
 			removed := onlyIn(oldComponents, newComponents, ignoreMissing)
 			added := onlyIn(newComponents, oldComponents, ignoreMissing)
 			changes, err := diff.ComparePackages(oldComponents, newComponents)
@@ -79,24 +83,29 @@ only components both releases have, e.g. when comparing amd64 to arm64.`,
 }
 
 // loadComponents loads path as described in the diff-packages help, by
-// component name.
-func loadComponents(path string) (map[string]sbom.Document, error) {
+// component name, and reports which components have an SBOM.
+func loadComponents(path string) (map[string]sbom.Document, map[string]bool, error) {
 	if isFile(path) {
 		doc, err := loadComponentFile(path)
-		return map[string]sbom.Document{componentName(path): doc}, err
+		name := componentName(path)
+		return map[string]sbom.Document{name: doc}, map[string]bool{name: isSBOM(path)}, err
 	}
 	entries, err := os.ReadDir(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	components := map[string]sbom.Document{}
+	sboms := map[string]bool{}
 	for _, entry := range entries {
 		if !strings.HasSuffix(entry.Name(), "_packages.txt") && !strings.HasSuffix(entry.Name(), "_sbom.json") {
 			continue
 		}
 		doc, err := loadComponentFile(filepath.Join(path, entry.Name()))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if isSBOM(entry.Name()) {
+			sboms[componentName(entry.Name())] = true
 		}
 		component := components[componentName(entry.Name())]
 		component.Ebuilds = append(component.Ebuilds, doc.Ebuilds...)
@@ -105,13 +114,28 @@ func loadComponents(path string) (map[string]sbom.Document, error) {
 		components[componentName(entry.Name())] = component
 	}
 	if len(components) == 0 {
-		return nil, fmt.Errorf("no *_packages.txt or *_sbom.json file in %q", path)
+		return nil, nil, fmt.Errorf("no *_packages.txt or *_sbom.json file in %q", path)
 	}
-	return components, nil
+	return components, sboms, nil
+}
+
+// compareEbuildsOnlyWithoutBothSBOMs drops the golang and cargo modules of
+// a component that only one release has an SBOM for, as package lists have
+// no modules and every module would otherwise show as added or removed.
+func compareEbuildsOnlyWithoutBothSBOMs(oldComponents, newComponents map[string]sbom.Document, oldSBOMs, newSBOMs map[string]bool) {
+	for name, oldDoc := range oldComponents {
+		newDoc, ok := newComponents[name]
+		if !ok || oldSBOMs[name] == newSBOMs[name] {
+			continue
+		}
+		slog.Warn("only one release has an SBOM for this component: golang and cargo packages are not compared", "component", name)
+		oldComponents[name] = sbom.Document{Name: oldDoc.Name, Ebuilds: oldDoc.Ebuilds}
+		newComponents[name] = sbom.Document{Name: newDoc.Name, Ebuilds: newDoc.Ebuilds}
+	}
 }
 
 func loadComponentFile(path string) (sbom.Document, error) {
-	if strings.HasSuffix(path, ".json") {
+	if isSBOM(path) {
 		return sbom.Load(path)
 	}
 	return sbom.LoadPackageList(path)
@@ -127,6 +151,10 @@ func componentName(path string) string {
 		}
 	}
 	return name
+}
+
+func isSBOM(path string) bool {
+	return strings.HasSuffix(path, ".json")
 }
 
 func isFile(path string) bool {

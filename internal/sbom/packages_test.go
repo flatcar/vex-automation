@@ -29,8 +29,9 @@ app-misc/qlist-style-1.0
 
 func TestLoadPackageListRejectsMalformedLines(t *testing.T) {
 	tests := map[string]string{
-		"no version":  "sys-apps/systemd::portage-stable\n",
-		"no category": "systemd-255.4::portage-stable\n",
+		"no version":                     "sys-apps/systemd::portage-stable\n",
+		"no category":                    "systemd-255.4::portage-stable\n",
+		"no version, numeric repository": "sys-apps/systemd::repo-2\n",
 	}
 	for name, content := range tests {
 		t.Run(name, func(t *testing.T) {
