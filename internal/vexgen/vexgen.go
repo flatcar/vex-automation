@@ -121,10 +121,8 @@ func newStatement(id string, findings []vuln.Finding, productID string) vex.Stat
 func statusNotes(findings []vuln.Finding) string {
 	var notes []string
 	for _, finding := range findings {
-		for _, reference := range vuln.ReferencesOf(finding) {
-			if reference.Note != "" {
-				notes = append(notes, reference.Note)
-			}
+		if finding.Note != "" {
+			notes = append(notes, finding.Note)
 		}
 	}
 

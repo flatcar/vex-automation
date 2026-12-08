@@ -178,14 +178,14 @@ func TestFetchReservesRequestBudgetForRemainingBatches(t *testing.T) {
 		name        string
 		packages    []string
 		requests    int32
-		wantErr     bool
+		wantErr     string
 		firstHasHit bool
 	}{
-		{"over budget", names, 0, true, false},
-		{"empty results at limit", names[:len(names)-1], maxRequests, false, false},
-		{"duplicates do not consume batches", slices.Repeat(names[:1], len(names)), 1, false, false},
-		{"first hit makes remaining batches impossible", names[:len(names)-1], 1, true, true},
-		{"one extra page fits at limit", names[:(maxRequests-1)*packageBatchSize], maxRequests, false, true},
+		{"over budget", names, 0, "(requests made: 0; batches pending: 101; packages: 2501)", false},
+		{"empty results at limit", names[:len(names)-1], maxRequests, "", false},
+		{"duplicates do not consume batches", slices.Repeat(names[:1], len(names)), 1, "", false},
+		{"first hit makes remaining batches impossible", names[:len(names)-1], 1, "(requests made: 1; batches pending: 100; packages: 2500)", true},
+		{"one extra page fits at limit", names[:(maxRequests-1)*packageBatchSize], maxRequests, "", true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var requests atomic.Int32
@@ -198,8 +198,11 @@ func TestFetchReservesRequestBudgetForRemainingBatches(t *testing.T) {
 			}))
 			defer server.Close()
 			_, err := (&Client{BaseURL: server.URL, interval: time.Nanosecond}).Fetch(t.Context(), test.packages)
-			if (err != nil) != test.wantErr || requests.Load() != test.requests {
-				t.Fatalf("requests=%d, error=%v; want requests=%d, error=%t", requests.Load(), err, test.requests, test.wantErr)
+			if (err != nil) != (test.wantErr != "") || requests.Load() != test.requests {
+				t.Fatalf("requests=%d, error=%v; want requests=%d, error=%q", requests.Load(), err, test.requests, test.wantErr)
+			}
+			if err != nil && !strings.Contains(err.Error(), test.wantErr) {
+				t.Fatalf("budget error omitted search context: %v; want %q", err, test.wantErr)
 			}
 		})
 	}

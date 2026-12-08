@@ -89,7 +89,8 @@ func (client *Client) search(ctx context.Context, baseURL string, packageNames [
 		lastBugID := 0
 		for {
 			if requestCount+remainingBatches > maxRequests {
-				return nil, fmt.Errorf("bugzilla: search cannot complete within %d requests", maxRequests)
+				return nil, fmt.Errorf("bugzilla: search cannot complete within %d requests (requests made: %d; batches pending: %d; packages: %d)",
+					maxRequests, requestCount, remainingBatches, len(packageNames))
 			}
 			select {
 			case <-ctx.Done():
