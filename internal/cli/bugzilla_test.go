@@ -82,6 +82,38 @@ func TestSyncBugzillaDefaultSourceReusesCache(t *testing.T) {
 	}
 }
 
+func TestSyncBugzillaCacheNormalizesStoredSource(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	for _, baseURL := range []string{bugzilla.DefaultBaseURL, "https://mirror.invalid/bugzilla"} {
+		t.Run(baseURL, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "bugzilla.json")
+			writeBugzillaSnapshot(t, path)
+			snapshot, _, err := bugzilla.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshot.BaseURL = baseURL + "/"
+			if err := snapshot.Save(path); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			cmd := NewRootCmd()
+			cmd.SetContext(ctx)
+			var output bytes.Buffer
+			cmd.SetOut(&output)
+			cmd.SetErr(&bytes.Buffer{})
+			cmd.SetArgs([]string{"sync-bugzilla", "--sbom", fixture.newSBOM, "--base-url", baseURL, "--output", path})
+			if err := cmd.Execute(); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(output.String(), "no requests") {
+				t.Fatalf("fresh covering cache was not reused: %s", output.String())
+			}
+		})
+	}
+}
+
 func TestSyncBugzillaPolicyFailurePreservesCache(t *testing.T) {
 	fixture := writeDiffFixture(t)
 	path := filepath.Join(t.TempDir(), "bugzilla.json")

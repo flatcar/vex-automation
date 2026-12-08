@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -46,6 +47,11 @@ func (client *Client) Fetch(ctx context.Context, packageNames []string) (Snapsho
 	address, err := url.Parse(baseURL)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("bugzilla: invalid base URL %q", baseURL)
+	}
+	for _, character := range address.Hostname() {
+		if character > unicode.MaxASCII {
+			return Snapshot{}, fmt.Errorf("bugzilla: automated searches require an ASCII hostname; use --base-url with a permitted source")
+		}
 	}
 	if strings.EqualFold(strings.TrimRight(address.Hostname(), "."), "bugs.gentoo.org") {
 		return Snapshot{}, fmt.Errorf("bugzilla: Gentoo's bot policy does not permit automated REST searches without an exception (https://bugs.gentoo.org/bots.html); use --base-url with a source that permits automated searches")

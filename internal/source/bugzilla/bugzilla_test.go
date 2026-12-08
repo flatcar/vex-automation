@@ -46,6 +46,24 @@ func TestFetchRejectsPublicGentooSearches(t *testing.T) {
 	}
 }
 
+func TestFetchRejectsNonASCIIHosts(t *testing.T) {
+	for _, baseURL := range []string{"https://bugs\u3002gentoo.org", "https://\uff42\uff55\uff47\uff53.gentoo.org"} {
+		t.Run(baseURL, func(t *testing.T) {
+			snapshot := testSnapshot(testBug(123, "dev-libs/openssl: issue"))
+			snapshot.BaseURL = baseURL
+			if err := snapshot.Validate(); err != nil {
+				t.Fatalf("offline snapshot URL was restricted: %v", err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			_, err := (&Client{BaseURL: baseURL}).Fetch(ctx, []string{"sys-fs/fuse"})
+			if err == nil || !strings.Contains(err.Error(), "ASCII hostname") {
+				t.Fatalf("non-ASCII acquisition hostname was not rejected before HTTP: %v", err)
+			}
+		})
+	}
+}
+
 func TestFetchScopesAndPaginatesSearches(t *testing.T) {
 	var names []string
 	for index := range 26 {
@@ -536,6 +554,9 @@ func TestUnsupportedTitlesRemainUnresolved(t *testing.T) {
 		"dev-libs/openssl: CVE-2026-1234 only in LibreSSL",
 		"dev-libs/openssl: CVE-2026-1234 (only in LibreSSL)",
 		"dev-libs/openssl: CVE-2026-1234 [only in LibreSSL]",
+		"dev-libs/openssl: CVE-2026-1234 for curl",
+		"dev-libs/openssl: CVE-2026-1234 (for curl)",
+		"dev-libs/openssl: CVE-2026-1234 [only for curl]",
 	} {
 		t.Run(summary, func(t *testing.T) {
 			if name, reason := packageFromSummary(summary); name != "" || reason == "" {

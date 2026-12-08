@@ -85,7 +85,7 @@ func runSyncBugzilla(cmd *cobra.Command, options syncBugzillaOptions) error {
 		}
 		cacheAge := time.Since(cachedSnapshot.Fetched)
 		cacheIsFresh := cacheAge >= 0 && cacheAge < options.maxAge
-		sourceMatches := cachedSnapshot.BaseURL == options.baseURL
+		sourceMatches := strings.TrimRight(cachedSnapshot.BaseURL, "/") == options.baseURL
 		if cacheErr == nil && sourceMatches && cacheIsFresh {
 			missingNames := cachedSnapshot.MissingPackages(searchNames)
 			if len(missingNames) == 0 {
