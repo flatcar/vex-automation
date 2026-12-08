@@ -82,6 +82,33 @@ func TestSyncBugzillaDefaultSourceReusesCache(t *testing.T) {
 	}
 }
 
+func TestSyncBugzillaPolicyFailurePreservesCache(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	path := filepath.Join(t.TempDir(), "bugzilla.json")
+	writeBugzillaSnapshot(t, path)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	cmd := NewRootCmd()
+	cmd.SetContext(ctx)
+	cmd.SetOut(&bytes.Buffer{})
+	cmd.SetErr(&bytes.Buffer{})
+	cmd.SetArgs([]string{"sync-bugzilla", "--sbom", fixture.newSBOM, "--output", path, "--max-age=0"})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "bot policy") {
+		t.Fatalf("public refresh was not rejected by policy: %v", err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Fatal("policy rejection changed the previous cache")
+	}
+}
+
 func TestBugzillaGenerateAndDiff(t *testing.T) {
 	fixture := writeDiffFixture(t)
 	snapshotPath := filepath.Join(t.TempDir(), "bugzilla.json")

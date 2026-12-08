@@ -5,6 +5,14 @@ package-only candidates, never affected/fixed version verdicts.
 
 ## Acquisition without mirroring
 
+Gentoo's [bot policy](https://bugs.gentoo.org/bots.html) allows direct bug pages,
+not automated REST searches without a listed exception. This project has no
+documented exception, so fetching from public `bugs.gentoo.org` is blocked before
+HTTP. Pacing and caching are not permission. Set `--base-url` to a source whose
+operator permits these searches; no approved mirror is supplied by this PR.
+Existing public-source snapshots remain usable offline, including fresh-cache
+reuse. Direct public sync remains blocked pending upstream agreement.
+
 `sync-bugzilla` requires `--sbom`; repeat it for both releases of a diff.
 It searches `Gentoo Security / Vulnerabilities` titles for the union of qualified
 ebuild names, in batches of 25. Each `summary` batch explicitly selects
@@ -77,9 +85,11 @@ Each CVE alias becomes a separate candidate for every matching installed version
 preserving the original PURL. Without a CVE, the ID is `GENTOO-BUG-<id>`.
 Evidence uses the source installation's standard `show_bug.cgi` URL, retaining
 Gentoo's existing short links for the default source.
-Alias-free duplicates may inherit CVEs only along a same-package chain present
-in the snapshot. The whole chain is checked before inheritance; missing,
-ambiguous or cyclic targets, and conflicting CVE sets, retain the fallback.
+Alias-free duplicates may inherit CVEs only along a same-package chain of at
+most 32 reports, including the starting report, present in the snapshot.
+The whole chain is checked before inheritance; missing, ambiguous or cyclic
+targets, conflicting CVE sets and chains exceeding that limit retain the fallback.
+This bounds preparation work without allocating a visited map for every report.
 Direct CVE aliases remain evidence even when a report's duplicate metadata is
 inconsistent.
 

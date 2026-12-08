@@ -43,6 +43,13 @@ func (client *Client) Fetch(ctx context.Context, packageNames []string) (Snapsho
 	if err := snapshot.Validate(); err != nil {
 		return Snapshot{}, err
 	}
+	address, err := url.Parse(baseURL)
+	if err != nil {
+		return Snapshot{}, fmt.Errorf("bugzilla: invalid base URL %q", baseURL)
+	}
+	if strings.EqualFold(strings.TrimRight(address.Hostname(), "."), "bugs.gentoo.org") {
+		return Snapshot{}, fmt.Errorf("bugzilla: Gentoo's bot policy does not permit automated REST searches without an exception (https://bugs.gentoo.org/bots.html); use --base-url with a source that permits automated searches")
+	}
 	slices.Sort(snapshot.Packages)
 	snapshot.Packages = slices.Compact(snapshot.Packages)
 

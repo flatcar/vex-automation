@@ -4,6 +4,7 @@
 > This proposal records the architecture and limits. The
 > [source README](../internal/source/bugzilla/README.md) defines the implemented
 > contract; [rework notes](bugzilla-rework.md) track remaining validation.
+> Public Gentoo REST acquisition is blocked pending upstream agreement.
 
 ## Purpose and evidence
 
@@ -25,7 +26,7 @@ not fresh API checks or measured recall improvements.
 ```mermaid
 flowchart LR
     I[/"Release SBOM(s)"/] --> S["Scoped metadata sync"]
-    B["Gentoo Bugzilla REST"] --> S
+    B["Permitted Bugzilla REST source"] --> S
     C[("Shared local cache")] --> S
     S --> C
     C --> M["Prepare package identities once"]
@@ -45,7 +46,13 @@ read one snapshot offline, and both diff inventories must be covered by it.
 Bugzilla is opt-in and independent of OSV; disabling OSV cannot bypass snapshot
 validation.
 
-Gentoo's overloaded API must not be used as a bulk mirror. Search only for
+Gentoo's [bot policy](https://bugs.gentoo.org/bots.html) does not permit automated
+REST searches without a listed exception. No exception is documented here, so
+the client blocks public Gentoo fetches before HTTP. A separately permitted source
+must be configured explicitly; this PR supplies no approved mirror. Offline
+matching and fresh-cache reuse remain available. Do not treat pacing as approval.
+
+An overloaded API must not be used as a bulk mirror. Search only for
 inventoried ebuild names, grouped into documented substring-OR searches.
 Fetch minimal metadata, no comments or linked advisories. Reuse a matching cache;
 pace and bound the remaining sequential requests. Stop on failure rather than
@@ -67,7 +74,9 @@ never establish applicability.
 
 Every directly associated CVE gets its own package-only candidate. An alias-free
 duplicate may inherit aliases only through a same-package chain already in the
-snapshot; otherwise retain `GENTOO-BUG-<id>`. Do not issue enrichment requests
+snapshot and containing at most 32 reports; otherwise retain `GENTOO-BUG-<id>`.
+This bounds repeated chain traversal without introducing a graph framework.
+Do not issue enrichment requests
 for duplicate targets.
 
 | Evidence for the same CVE and exact installed package | Result |
@@ -85,6 +94,7 @@ candidates remain an explicit limitation, not a reason to guess fixes.
 
 | Date | Decision |
 |---|---|
+| 2026-12-08 | Block public Gentoo REST searches until an upstream exception is documented. Require a separately permitted source for acquisition; existing snapshots remain offline inputs. Bound duplicate inheritance to 32 reports, preserving fallback beyond it and direct aliases regardless of chain metadata. |
 | 2026-12-07 | Replace full-corpus/comment acquisition with SBOM-scoped, cached metadata searches. API load takes precedence over enrichment and automatic recovery. |
 | 2026-12-07 | Narrow title grammar intentionally; do not retain arbitrary prose heuristics merely for compatibility with the unpublished PR. |
 | 2026-12-07 | Reuse existing SBOM indexing, Portage parsing, findings and output resolution. Keep source-specific work in the existing Bugzilla package. |

@@ -32,6 +32,8 @@ func newSyncBugzillaCmd() *cobra.Command {
 ebuild packages in --sbom. Repeat --sbom for both releases of a diff.
 It fetches metadata only, including resolved reports, never comments.
 
+Gentoo's public REST searches are blocked by its bot policy. To fetch, set
+--base-url to a source that permits automated searches. No exception is assumed.
 A matching snapshot younger than --max-age is reused without network requests.
 Pass --max-age=0 to refresh it, including after a snapshot schema change.
 Failed searches leave the previous file untouched.`,
@@ -42,7 +44,7 @@ Failed searches leave the previous file untouched.`,
 	}
 	cmd.Flags().StringArrayVar(&options.sbomPaths, "sbom", nil, "release SPDX SBOM (required; repeat for both sides of a diff)")
 	cmd.Flags().StringVarP(&options.output, "output", "o", "bugzilla-data.json", "local snapshot file to create or replace")
-	cmd.Flags().StringVar(&options.baseURL, "base-url", bugzilla.DefaultBaseURL, "Gentoo Bugzilla REST base URL (override for a mirror or tests)")
+	cmd.Flags().StringVar(&options.baseURL, "base-url", bugzilla.DefaultBaseURL, "Bugzilla source URL (fetching requires a source permitting automated searches)")
 	cmd.Flags().DurationVar(&options.timeout, "timeout", 15*time.Minute, "maximum search time (0 means no limit)")
 	cmd.Flags().DurationVar(&options.maxAge, "max-age", 24*time.Hour, "reuse a matching cache younger than this (0 forces refresh)")
 	_ = cmd.MarkFlagRequired("sbom")

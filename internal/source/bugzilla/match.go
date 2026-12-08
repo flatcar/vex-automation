@@ -12,7 +12,10 @@ import (
 	"github.com/flatcar/vex-automation/internal/vuln"
 )
 
-const qualifiedPackagePattern = `[A-Za-z0-9_][A-Za-z0-9+_.-]*/[A-Za-z0-9_][A-Za-z0-9+_-]*`
+const (
+	qualifiedPackagePattern = `[A-Za-z0-9_][A-Za-z0-9+_.-]*/[A-Za-z0-9_][A-Za-z0-9+_-]*`
+	maxDuplicateReports     = 32
+)
 
 var (
 	cveAlias        = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
@@ -122,12 +125,14 @@ func (matcher Matcher) Match(packages []sbom.Package) []vuln.Finding {
 
 // Direct aliases stand on their own. Inherited aliases need a complete,
 // same-package chain, even after the first CVE-bearing target is found.
+// Bound each walk so long chains cannot make preparation quadratic.
 func reportCVEs(start report, reportsByID map[int]report) []string {
+	if len(start.vulnerabilityIDs) > 0 {
+		return start.vulnerabilityIDs
+	}
 	current := start
-	visitedBugIDs := map[int]bool{}
 	var cves []string
-	for {
-		visitedBugIDs[current.bug.ID] = true
+	for range maxDuplicateReports {
 		currentCVEs := current.vulnerabilityIDs
 		if len(currentCVEs) > 0 {
 			if len(cves) > 0 && !slices.Equal(cves, currentCVEs) {
@@ -135,17 +140,16 @@ func reportCVEs(start report, reportsByID map[int]report) []string {
 			}
 			cves = currentCVEs
 		}
-		hasDirectAliases := current.bug.ID == start.bug.ID && len(cves) > 0
-		if hasDirectAliases || current.bug.DuplicateOf == nil {
-			break
+		if current.bug.DuplicateOf == nil {
+			return cves
 		}
 		target, exists := reportsByID[*current.bug.DuplicateOf]
-		if !exists || target.packageName != start.packageName || visitedBugIDs[target.bug.ID] {
+		if !exists || target.packageName != start.packageName {
 			return nil
 		}
 		current = target
 	}
-	return cves
+	return nil
 }
 
 func packageFromSummary(summary string) (string, string) {

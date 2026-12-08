@@ -29,6 +29,23 @@ func testSnapshot(bugs ...Bug) Snapshot {
 		Fetched: time.Now().UTC(), Bugs: bugs}
 }
 
+func TestFetchRejectsPublicGentooSearches(t *testing.T) {
+	for _, baseURL := range []string{
+		"", DefaultBaseURL, "http://bugs.gentoo.org",
+		"https://BUGS.GENTOO.ORG:443", "https://bugs.gentoo.org./bugzilla",
+	} {
+		t.Run(baseURL, func(t *testing.T) {
+			// A cancelled context prevents network access even before the policy guard exists.
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			_, err := (&Client{BaseURL: baseURL}).Fetch(ctx, []string{"sys-fs/fuse"})
+			if err == nil || !strings.Contains(err.Error(), "bot policy") || !strings.Contains(err.Error(), "--base-url") {
+				t.Fatalf("public search was not rejected by policy before HTTP: %v", err)
+			}
+		})
+	}
+}
+
 func TestFetchScopesAndPaginatesSearches(t *testing.T) {
 	var names []string
 	for index := range 26 {
@@ -584,6 +601,36 @@ func TestMatchDecodesInstalledEbuildNames(t *testing.T) {
 	findings := matcher.Match(document.Ebuilds)
 	if len(findings) != 1 || len(matcher.Unresolved) != 0 || findings[0].Package.PURL != purl {
 		t.Fatalf("lost encoded package identity: %+v", findings)
+	}
+}
+
+func TestDuplicateChainDepthRetainsFallback(t *testing.T) {
+	for _, length := range []int{32, 33, 8000} {
+		t.Run(fmt.Sprint(length), func(t *testing.T) {
+			bugs := make([]Bug, length)
+			for index := range bugs {
+				bugs[index] = testBug(index+1, "dev-libs/openssl: issue")
+				if index > 0 {
+					bugs[index-1].DuplicateOf = &bugs[index].ID
+				}
+			}
+			// Early aliases cannot replace validation of the rest of an inherited chain.
+			bugs[1].Alias = []string{"CVE-2026-1234"}
+			bugs[length-1].Alias = []string{"CVE-2026-1234"}
+			reports := testSnapshot(bugs...).Prepare().reports
+			expected := "CVE-2026-1234"
+			if length > 32 {
+				expected = "GENTOO-BUG-1"
+			}
+			if !slices.Equal(reports[0].vulnerabilityIDs, []string{expected}) {
+				t.Errorf("chain identity = %v, want %s", reports[0].vulnerabilityIDs, expected)
+			}
+			for _, index := range []int{1, length - 32, length - 1} {
+				if !slices.Equal(reports[index].vulnerabilityIDs, []string{"CVE-2026-1234"}) {
+					t.Errorf("lost direct or bounded-chain alias at %d: %v", index, reports[index].vulnerabilityIDs)
+				}
+			}
+		})
 	}
 }
 

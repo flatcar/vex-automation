@@ -235,6 +235,11 @@ pre-release and report vulnerabilities that 1.26.10 already fixed.
 
 #### Optional Gentoo Bugzilla reports
 
+Public Gentoo REST searches are blocked: its [bot policy](https://bugs.gentoo.org/bots.html)
+requires an exception that this project does not have documented. Fetching requires
+`--base-url` pointing to a source whose operator permits automated searches.
+No approved mirror is supplied. Existing snapshots remain usable offline.
+
 `sync-bugzilla` requires `--sbom` and caches security-report metadata for its
 ebuild names in `bugzilla-data.json` (override with `--output`). Repeat `--sbom`
 for both releases of a diff. It includes resolved reports, but never downloads

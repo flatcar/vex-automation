@@ -4,6 +4,7 @@
 > This replaces the original full-corpus/comment design in PR #24.
 > The [source README](../internal/source/bugzilla/README.md) is the current contract.
 > Publication and final review status are tracked in the PR.
+> Public Gentoo REST acquisition is blocked pending upstream agreement.
 
 ## Why rework it
 
@@ -22,6 +23,7 @@ Moving the same complexity into more helpers or files does not meet that goal.
 
 | Concern | Rework |
 |---|---|
+| Upstream permission | Block public Gentoo REST searches before HTTP: its bot policy requires an exception, and none is documented. Fetch only from an explicitly configured permitted source; no approved mirror is supplied |
 | Unscoped acquisition | Require SBOMs; search the union of qualified ebuild names in batches of 25, never the entire corpus |
 | Repeated downloads | Reuse a covering cache for 24 hours without requests; fresh-cache expansion searches only new packages and retains the old expiry |
 | Upstream pressure | Sequential requests, five-second pauses, 100-request and 16 MiB cumulative limits; stop on errors without retries |
@@ -73,8 +75,17 @@ redirects. This trades an extra TLS handshake per request for strict no-retry
 behavior; cache reuse remains the primary way to avoid upstream work.
 Search now explicitly selects Bugzilla's OR operator instead of its AND default.
 Alias-free duplicates inherit CVEs only after checking their complete
-same-package chain. Conflicting nonempty CVE sets retain the original Gentoo
-identity; direct aliases survive inconsistent duplicate metadata.
+same-package chain of at most 32 reports. Longer chains and conflicting nonempty
+CVE sets retain the original Gentoo identity; direct aliases survive inconsistent
+duplicate metadata. The fixed walk bound replaces per-report visited maps and
+prevents quadratic preparation on long accepted chains.
+
+The [published Gentoo bot policy](https://bugs.gentoo.org/bots.html) allows
+direct bug pages, not REST searches absent a listed exception. No exception is
+documented for this project, so public-source fetches are now blocked before HTTP.
+A permitted source must be configured explicitly; this PR provides no approved
+mirror. Existing snapshots remain valid offline inputs. Pacing and caching alone
+do not grant permission to query upstream.
 
 ## Remaining tradeoffs and acceptance
 
@@ -166,3 +177,4 @@ unchanged head and green CI. Do not merge as part of this cleanup.
 | 2026-12-07 | Reuse domain owners and existing libraries only where semantics fit; no generic parser, cache, worker-pool or validation framework. |
 | 2026-12-07 | Narrow behavior explicitly rather than preserving an unreadable prose parser. Preserve source precedence and exact-version evidence. |
 | 2026-12-08 | Share Portage category/package grammar across inventory and title checks. Preserve identity case and leave ambiguous slash prose unresolved rather than guessing English exceptions. |
+| 2026-12-08 | Block public Gentoo REST acquisition pending a documented exception; require an explicitly configured permitted source. Preserve offline cache use. Bound duplicate inheritance to 32 reports rather than add graph-processing machinery; longer chains retain uncertainty. |
