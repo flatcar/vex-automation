@@ -92,7 +92,7 @@ func (client *Client) search(ctx context.Context, baseURL string, packageNames [
 				return nil, fmt.Errorf("bugzilla: search cannot complete within %d requests (requests made: %d; batches pending: %d; packages: %d)",
 					maxRequests, requestCount, remainingBatches, len(packageNames))
 			}
-			if remainingBytes == 0 {
+			if remainingBytes < remainingBatches*len(`{"bugs":[]}`) {
 				return nil, fmt.Errorf("bugzilla: search exceeds the %d-byte download budget", maxSnapshotBytes)
 			}
 			select {
