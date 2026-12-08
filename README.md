@@ -278,9 +278,10 @@ skip it.
 
 `diff-packages` compares the `*_packages.txt` files published next to every image, OEM and
 sysext (e.g. `https://stable.release.flatcar-linux.net/amd64-usr/current/`) of two
-releases, downloaded into two directories. By default it writes JSON with one entry per
-component and package that was `added`, `removed`, `updated` or `downgraded`, by Portage's
-version order (so `1.0_rc1` to `1.0` is an update):
+releases, downloaded into two directories (SBOMs and single files work too, see below). By
+default it writes JSON with one entry per component and package that was `added`,
+`removed`, `updated` or `downgraded`, by Portage's version order for ebuilds (so `1.0_rc1`
+to `1.0` is an update):
 
 ```console
 $ ./bin/flatcar-vex diff-packages --old ./4757.2.3-amd64 --new ./4757.2.4-amd64
@@ -288,6 +289,7 @@ $ ./bin/flatcar-vex diff-packages --old ./4757.2.3-amd64 --new ./4757.2.4-amd64
   {
     "component": "flatcar_developer_container",
     "package": "app-misc/ca-certificates",
+    "ecosystem": "ebuild",
     "kind": "updated",
     "old": [
       "3.132"
@@ -348,6 +350,38 @@ $ ./bin/flatcar-vex diff-packages --old ./4757.2.4-amd64 --new ./4757.2.4-arm64 
 
 Add `--all-packages` to list every package of such a component instead, e.g.
 `acct-group/cuse (oem-vmware)`. Use `-o <file>` to write any of these reports to a file.
+
+`--old` and `--new` also take SBOMs and single files. A directory may hold
+`<component>_sbom.json` SPDX SBOMs next to the package lists; both files of a component are
+merged. A single `.json` file is read as an SPDX SBOM, any other file as a package list,
+with or without the `::repository` suffix (so `qlist -Iv` output works). Two single files
+are compared as one component; against a directory, a single file is the component its name
+gives, e.g. `oem-azure_packages.txt` or `oem-azure.txt` is `oem-azure`. SBOMs add the golang
+and cargo modules compiled into binaries, which package lists do not have, ordered by semver
+(the Go standard library and toolchain by Go's own release order). An SBOM and a package
+list do not list the same ebuilds, so if the releases have different files for a component,
+only the kinds both have are compared, with a warning; with none in common (a package list
+against an SBOM), only ebuilds are. Comparing the production image SBOMs of two releases:
+
+```console
+$ ./bin/flatcar-vex diff-packages --format markdown \
+    --old ./4757.2.3/flatcar_production_image_sbom.json \
+    --new ./4757.2.4/flatcar_production_image_sbom.json
+* removed
+  * sigs.k8s.io/structured-merge-diff/v6 (base)
+* added
+  * github.com/containerd/go-dmverity v0.1.0 (base)
+  ...
+* updated
+  * app-containers/containerd 2.2.5 ==> 2.3.5 (base)
+  ...
+  * k8s.io/api v0.31.2, v0.33.0-rc.0, v0.34.1 ==> v0.31.2, v0.33.0-rc.0 ( DOWNGRADE !!! ) (base)
+  ...
+```
+
+A module is often compiled into several binaries, so it can list several versions; a
+downgrade there means its newest version is gone, e.g. because one binary was rebuilt
+without it.
 
 #### Putting it together
 

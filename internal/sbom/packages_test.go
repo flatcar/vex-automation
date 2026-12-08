@@ -11,6 +11,7 @@ media-fonts/font-adobe-100dpi-1.0.4::portage-stable
 virtual/pkgconfig-3::portage-stable
 
 sys-apps/systemd-255.4_rc1-r2::coreos-overlay
+app-misc/qlist-style-1.0
 `)
 	doc, err := LoadPackageList(path)
 	if err != nil {
@@ -20,7 +21,7 @@ sys-apps/systemd-255.4_rc1-r2::coreos-overlay
 	for _, pkg := range doc.Ebuilds {
 		got = append(got, fmt.Sprintf("%s %s %s", pkg.Ecosystem, pkg.FullName(), pkg.Version))
 	}
-	want := "[ebuild acct-group/adm 0-r3 ebuild media-fonts/font-adobe-100dpi 1.0.4 ebuild virtual/pkgconfig 3 ebuild sys-apps/systemd 255.4_rc1-r2]"
+	want := "[ebuild acct-group/adm 0-r3 ebuild media-fonts/font-adobe-100dpi 1.0.4 ebuild virtual/pkgconfig 3 ebuild sys-apps/systemd 255.4_rc1-r2 ebuild app-misc/qlist-style 1.0]"
 	if fmt.Sprint(got) != want {
 		t.Fatalf("ebuilds = %v, want %s", got, want)
 	}
@@ -28,9 +29,9 @@ sys-apps/systemd-255.4_rc1-r2::coreos-overlay
 
 func TestLoadPackageListRejectsMalformedLines(t *testing.T) {
 	tests := map[string]string{
-		"no repo":     "sys-apps/systemd-255.4\n",
-		"no version":  "sys-apps/systemd::portage-stable\n",
-		"no category": "systemd-255.4::portage-stable\n",
+		"no version":                     "sys-apps/systemd::portage-stable\n",
+		"no category":                    "systemd-255.4::portage-stable\n",
+		"no version, numeric repository": "sys-apps/systemd::repo-2\n",
 	}
 	for name, content := range tests {
 		t.Run(name, func(t *testing.T) {
