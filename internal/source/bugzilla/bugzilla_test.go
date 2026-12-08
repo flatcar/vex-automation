@@ -35,6 +35,8 @@ func TestFetchScopesAndPaginatesSearches(t *testing.T) {
 		names = append(names, fmt.Sprintf("dev-libs/package%d", index))
 	}
 	names[0] = "acct-user/_service"
+	names[1] = "custom/pkg"
+	names[2] = "Custom/pkg"
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
@@ -465,7 +467,11 @@ func TestSnapshotExtensionKeepsNewerCachedMetadata(t *testing.T) {
 
 func TestPackageTitleContract(t *testing.T) {
 	for _, test := range []struct{ summary, name string }{
-		{"sys-libs/zlib: out-of-bounds read/write", "sys-libs/zlib"},
+		{"sys-libs/zlib: out-of-bounds read and write", "sys-libs/zlib"},
+		{"custom/pkg: issue", "custom/pkg"},
+		{"Custom/pkg: issue", "Custom/pkg"},
+		{"_custom/pkg: issue", "_custom/pkg"},
+		{"custom.tools/pkg: issue", "custom.tools/pkg"},
 		{"media-fonts/font-bh-100dpi: vulnerability", "media-fonts/font-bh-100dpi"},
 		{"<media-fonts/font-bh-100dpi-1.0-r2: issue", "media-fonts/font-bh-100dpi"},
 		{"<dev-libs/openssl-{3.5.10,4.1.1}: vulnerabilities", "dev-libs/openssl"},
@@ -489,6 +495,7 @@ func TestPackageTitleContract(t *testing.T) {
 func TestUnsupportedTitlesRemainUnresolved(t *testing.T) {
 	for _, summary := range []string{
 		"unknown report",
+		"sys-libs/zlib: out-of-bounds read/write",
 		"dev-libs/openssl and libressl: issue",
 		"<media-libs/gst-plugins-{bad,base}-1.26.11: issue",
 		"<dev-db/mysql-8.0.x: issue",
@@ -499,6 +506,9 @@ func TestUnsupportedTitlesRemainUnresolved(t *testing.T) {
 		"dev-libs/openssl: affects OpenSSL (stable) and LibreSSL",
 		"dev-libs/openssl: see dev-libs/libressl",
 		"dev-libs/openssl: see acct-user/_service",
+		"dev-libs/openssl: see custom/pkg",
+		"dev-libs/openssl: see Custom/pkg",
+		"dev-libs/openssl: see _custom/pkg",
 		"dev-libs/openssl: see https://example.org/advisory",
 		"dev-libs/openssl: OpenSSL versions before 3.0 and LibreSSL",
 		"dev-libs/openssl: openssl/libressl security vulnerabilities",

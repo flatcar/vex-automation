@@ -57,6 +57,12 @@ an OpenSSL-only candidate. Even a legitimate single-package description such as
 `dev-libs/openssl: OpenSSL and TLS certificate validation issue` stays unresolved
 under the narrower contract. Do not claim unchanged parser recall.
 
+Inventory validation, title prefixes and additional-reference detection share
+the Portage category/package grammar, including unhyphenated, uppercase and
+underscore-prefixed categories. Ordinary `read/write` is indistinguishable from
+another qualified package token and now stays unresolved. This deliberately
+replaces its earlier acceptance without introducing English-word exceptions.
+
 Follow-up review regressions also cover slash-separated repeated package names,
 explicit `CVE-... in ...` scope clauses, standard evidence URLs for mirrors and
 missing duplicate metadata. One shared report decoder requires `dupe_of` at both
@@ -121,7 +127,7 @@ offline corpus replay. Emulating the documented substring search for the 336
 ebuild names across seven cached release SBOMs selected 1,763 reports. Their
 minimal metadata occupied 456,275 bytes versus the old 69,872,215-byte snapshot
 with comments. This measures a local projection, not real HTTP traffic or query
-cost. Of those title hits, 430 stayed unresolved under the bounded contract.
+cost. In that initial replay, 430 title hits stayed unresolved.
 
 All four release pairs retained identical fixed-entry sets, including 71 fixes
 for the alpha pair. That pair lost 33 uncertainty keys and gained two compared
@@ -129,6 +135,11 @@ with the old parser (net review count: 1,062 to 1,031). Ordinary descriptions
 repeating the package name account for many losses; these are deliberate coverage
 tradeoffs, not all corrected false positives. Source-only reports still produce
 substantial persistent uncertainty. No new Bugzilla API calls were made.
+
+The 2026-12-08 follow-up replay, including the shared category grammar and earlier
+scope corrections, has 462 unresolved reports and 1,017 review entries per release
+pair. All four fixed-entry sets remain unchanged. These are updated local coverage
+tradeoffs, not measured recall or upstream traffic improvements.
 
 | Code lines, excluding blanks/comments | Before rework | Initial cleanup (`c0ec760`) |
 |---|---:|---:|
@@ -154,3 +165,4 @@ unchanged head and green CI. Do not merge as part of this cleanup.
 | 2026-12-07 | No full-corpus mirroring, comment enrichment, parallel fetches or automatic retries against overloaded Bugzilla. |
 | 2026-12-07 | Reuse domain owners and existing libraries only where semantics fit; no generic parser, cache, worker-pool or validation framework. |
 | 2026-12-07 | Narrow behavior explicitly rather than preserving an unreadable prose parser. Preserve source precedence and exact-version evidence. |
+| 2026-12-08 | Share Portage category/package grammar across inventory and title checks. Preserve identity case and leave ambiguous slash prose unresolved rather than guessing English exceptions. |

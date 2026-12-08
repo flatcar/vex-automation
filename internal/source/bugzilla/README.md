@@ -60,10 +60,14 @@ fetch time, file SHA-256 and unresolved count. `--verbose` logs unresolved IDs
 and reasons; their metadata remains in the snapshot.
 
 The bounded title format is one qualified package prefix followed by colon and
-whitespace (or terminal colon). Compact Gentoo versions, version lists and slot
-suffixes are accepted using the existing Portage parser. Multiple prefix
+whitespace (or terminal colon). One shared Portage name pattern accepts valid
+categories, including unhyphenated, uppercase and underscore-prefixed names.
+Compact Gentoo versions, version lists and slot suffixes are accepted using the
+existing Portage parser. Multiple prefix
 packages, additional qualified references, links, `affects` assertions and
 repeated package-name prose (including slash-separated names) remain unresolved.
+Any further `category/package` token requires review, including ordinary wording
+such as `read/write`. No English-word exceptions are guessed.
 Explicit `CVE-... in ...` and `CVE-... only in ...` clauses, including parenthesized
 scopes, require review rather than assigning every alias to the prefix package.
 Plain CVE lists are accepted. Even ordinary descriptions can fall outside this
