@@ -97,7 +97,7 @@ func ParseBaseURL(raw string) (*url.URL, error) {
 	}
 	isHTTP := address.Scheme == "https" || address.Scheme == "http"
 	hasRequestDetails := address.User != nil || strings.ContainsAny(raw, "?#")
-	if address.Host == "" || !isHTTP || hasRequestDetails {
+	if address.Hostname() == "" || !isHTTP || hasRequestDetails {
 		return nil, fmt.Errorf("bugzilla: invalid base URL %q", raw)
 	}
 	address.Scheme = strings.ToLower(address.Scheme)
