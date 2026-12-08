@@ -258,6 +258,8 @@ func TestSnapshotValidation(t *testing.T) {
 		{"URL user information", func(s *Snapshot) { s.BaseURL = "https://reader@example.org" }},
 		{"URL query", func(s *Snapshot) { s.BaseURL = "https://example.org?format=json" }},
 		{"URL fragment", func(s *Snapshot) { s.BaseURL = "https://example.org#fragment" }},
+		{"empty URL query", func(s *Snapshot) { s.BaseURL = "https://example.org?" }},
+		{"empty URL fragment", func(s *Snapshot) { s.BaseURL = "https://example.org#" }},
 		{"missing package scope", func(s *Snapshot) { s.Packages = nil }},
 		{"invalid package scope", func(s *Snapshot) { s.Packages = []string{"not a package"} }},
 		{"missing fetch time", func(s *Snapshot) { s.Fetched = time.Time{} }},
@@ -468,6 +470,9 @@ func TestUnsupportedTitlesRemainUnresolved(t *testing.T) {
 		"dev-libs/openssl: CVE-2026-1234 (in libressl), CVE-2026-5678 (in curl)",
 		"dev-libs/openssl: CVE-2026-1234(in libressl)",
 		"dev-libs/openssl: CVE-2026-1234 [in libressl]",
+		"dev-libs/openssl: CVE-2026-1234 only in LibreSSL",
+		"dev-libs/openssl: CVE-2026-1234 (only in LibreSSL)",
+		"dev-libs/openssl: CVE-2026-1234 [only in LibreSSL]",
 	} {
 		t.Run(summary, func(t *testing.T) {
 			if name, reason := packageFromSummary(summary); name != "" || reason == "" {

@@ -94,7 +94,7 @@ func validateBaseURL(raw string) error {
 		return fmt.Errorf("bugzilla: invalid base URL %q", raw)
 	}
 	isHTTP := address.Scheme == "https" || address.Scheme == "http"
-	hasRequestDetails := address.User != nil || address.RawQuery != "" || address.Fragment != ""
+	hasRequestDetails := address.User != nil || strings.ContainsAny(raw, "?#")
 	if address.Host == "" || !isHTTP || hasRequestDetails {
 		return fmt.Errorf("bugzilla: invalid base URL %q", raw)
 	}

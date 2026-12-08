@@ -61,10 +61,10 @@ whitespace (or terminal colon). Compact Gentoo versions, version lists and slot
 suffixes are accepted using the existing Portage parser. Multiple prefix
 packages, additional qualified references, links, `affects` assertions and
 repeated package-name prose (including slash-separated names) remain unresolved.
-Explicit `CVE-... in ...` clauses, including parenthesized scopes, require review
-rather than assigning every alias to the prefix package. Plain CVE lists are accepted. Even ordinary
-descriptions can fall outside this deliberately narrow contract; this is not
-English parsing.
+Explicit `CVE-... in ...` and `CVE-... only in ...` clauses, including parenthesized
+scopes, require review rather than assigning every alias to the prefix package.
+Plain CVE lists are accepted. Even ordinary descriptions can fall outside this
+deliberately narrow contract; this is not English parsing.
 
 Each CVE alias becomes a separate candidate for every matching installed version,
 preserving the original PURL. Without a CVE, the ID is `GENTOO-BUG-<id>`.

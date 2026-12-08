@@ -14,7 +14,7 @@ import (
 
 var (
 	cveAlias        = regexp.MustCompile(`^CVE-[0-9]{4}-[0-9]{4,}$`)
-	cveScope        = regexp.MustCompile(`\bcve-[0-9]{4}-[0-9]{4,}\W+in\b`)
+	cveScope        = regexp.MustCompile(`\bcve-[0-9]{4}-[0-9]{4,}\W+(?:only\W+)?in\b`)
 	packageName     = regexp.MustCompile(`^(?:[a-z0-9]+-[a-z0-9+_.-]+|virtual)/[a-zA-Z0-9_][a-zA-Z0-9+_-]*$`)
 	titleDelimiter  = regexp.MustCompile(`:\s+|:$`)
 	slotSuffix      = regexp.MustCompile(`^[a-zA-Z0-9+_.-]+(?:/[a-zA-Z0-9+_.-]+)?[=*]?$|^[=*]$`)
