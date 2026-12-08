@@ -58,11 +58,12 @@ This repository is also a setup action. It downloads a release for the runner's 
 architecture, verifies it against `checksums.txt` and adds `flatcar-vex` to `PATH`:
 
 ```yaml
-- uses: flatcar/vex-automation@main # or a release tag newer than v2.3.0
-  with:
-    version: v2.3.0 # default: latest
+- uses: flatcar/vex-automation@v2
 - run: flatcar-vex --help
 ```
+
+`@v2` follows the newest v2.x.y release of the action. The action installs the newest
+CLI release unless you set `version` (e.g. `with: { version: v2.4.0 }`).
 
 ### Building from source
 
@@ -308,14 +309,110 @@ skip it.
 
 `diff-packages` compares the `*_packages.txt` files published next to every image, OEM and
 sysext (e.g. `https://stable.release.flatcar-linux.net/amd64-usr/current/`) of two
-releases, downloaded into two directories:
+releases, downloaded into two directories (SBOMs and single files work too, see below). By
+default it writes JSON with one entry per component and package that was `added`,
+`removed`, `updated` or `downgraded`, by Portage's version order for ebuilds (so `1.0_rc1`
+to `1.0` is an update):
 
 ```console
-./bin/flatcar-vex diff-packages --old ./4757.2.3 --new ./4757.2.4
+$ ./bin/flatcar-vex diff-packages --old ./4757.2.3-amd64 --new ./4757.2.4-amd64
+[
+  {
+    "component": "flatcar_developer_container",
+    "package": "app-misc/ca-certificates",
+    "ecosystem": "ebuild",
+    "kind": "updated",
+    "old": [
+      "3.132"
+    ],
+    "new": [
+      "3.133"
+    ]
+  },
+  ...
+]
 ```
 
-It writes JSON with one entry per component and package that was `added`, `removed`,
-`updated` or `downgraded`, by Portage's version order (so `1.0_rc1` to `1.0` is an update).
+`--format markdown` writes a short report in the style of package-helpers'
+`pkg-build-diff.sh` instead, listing each change once with the components it affects
+(`base` is the production image, `dev` the developer container, `sysext-*` and `oem-*` the
+extensions):
+
+```console
+$ ./bin/flatcar-vex diff-packages --old ./4757.2.3-amd64 --new ./4757.2.4-amd64 --format markdown
+* updated
+  * app-emulation/hv-daemons 6.12.114 ==> 6.12.118 (oem-azure,oem-hyperv)
+  * app-misc/ca-certificates 3.132 ==> 3.133 (base,dev)
+  * sys-kernel/coreos-kernel 6.12.114 ==> 6.12.118 (base,dev)
+  * sys-kernel/coreos-modules 6.12.114 ==> 6.12.118 (base,dev)
+```
+
+Sections are `removed`, `added` and `updated`, and empty ones are left out. A version that
+went down is listed under `updated` and marked ` ( DOWNGRADE !!! )`. When nothing changed,
+the report is `No package changes.`
+
+To check that arm64 matches amd64 in the same release, compare the two and add
+`--ignore-missing-components`, which leaves out the OEMs and sysexts not built for arm64.
+Ideally the report is empty; anything listed is a difference to look at:
+
+```console
+$ ./bin/flatcar-vex diff-packages --old ./4757.2.4-amd64 --new ./4757.2.4-arm64 \
+    --format markdown --ignore-missing-components
+* removed
+  * app-emulation/xenserver-pv-version (base,dev)
+  * app-emulation/xenstore (base,dev)
+  * sys-auth/google-oslogin (base,dev)
+  * sys-firmware/intel-microcode (base,dev)
+* updated
+  * x11-drivers/nvidia-drivers-service 535.309.01 ==> 570.211.01 (base,dev)
+```
+
+Without that flag, a component only one release has is reported as a single line:
+
+```console
+$ ./bin/flatcar-vex diff-packages --old ./4757.2.4-amd64 --new ./4757.2.4-arm64 --format markdown
+* removed
+  * app-emulation/xenserver-pv-version (base,dev)
+  * app-emulation/xenstore (base,dev)
+  * oem-cloudsigma: removed.
+  * oem-cloudstack: removed.
+  ...
+```
+
+Add `--all-packages` to list every package of such a component instead, e.g.
+`acct-group/cuse (oem-vmware)`. Use `-o <file>` to write any of these reports to a file.
+
+`--old` and `--new` also take SBOMs and single files. A directory may hold
+`<component>_sbom.json` SPDX SBOMs next to the package lists; both files of a component are
+merged. A single `.json` file is read as an SPDX SBOM, any other file as a package list,
+with or without the `::repository` suffix (so `qlist -Iv` output works). Two single files
+are compared as one component; against a directory, a single file is the component its name
+gives, e.g. `oem-azure_packages.txt` or `oem-azure.txt` is `oem-azure`. SBOMs add the golang
+and cargo modules compiled into binaries, which package lists do not have, ordered by semver
+(the Go standard library and toolchain by Go's own release order). An SBOM and a package
+list do not list the same ebuilds, so if the releases have different files for a component,
+only the kinds both have are compared, with a warning; with none in common (a package list
+against an SBOM), only ebuilds are. Comparing the production image SBOMs of two releases:
+
+```console
+$ ./bin/flatcar-vex diff-packages --format markdown \
+    --old ./4757.2.3/flatcar_production_image_sbom.json \
+    --new ./4757.2.4/flatcar_production_image_sbom.json
+* removed
+  * sigs.k8s.io/structured-merge-diff/v6 (base)
+* added
+  * github.com/containerd/go-dmverity v0.1.0 (base)
+  ...
+* updated
+  * app-containers/containerd 2.2.5 ==> 2.3.5 (base)
+  ...
+  * k8s.io/api v0.31.2, v0.33.0-rc.0, v0.34.1 ==> v0.31.2, v0.33.0-rc.0 ( DOWNGRADE !!! ) (base)
+  ...
+```
+
+A module is often compiled into several binaries, so it can list several versions; a
+downgrade there means its newest version is gone, e.g. because one binary was rebuilt
+without it.
 
 #### Putting it together
 

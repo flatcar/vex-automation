@@ -61,6 +61,13 @@ const sampleSBOM = `{
       ]
     },
     {
+      "name": "versionless-purl",
+      "versionInfo": "v1.4.0",
+      "externalRefs": [
+        {"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:golang/example.com/versionless"}
+      ]
+    },
+    {
       "name": "other-ref-type",
       "versionInfo": "1.0",
       "externalRefs": [
@@ -138,6 +145,8 @@ func TestLoad(t *testing.T) {
 	wantOSV := []Package{
 		{Ecosystem: Golang, Name: "example.com/some-go-module", Version: "v1.2.3", PURL: "pkg:golang/example.com/some-go-module@v1.2.3"},
 		{Ecosystem: Cargo, Name: "some-crate", Version: "2.0.0", PURL: "pkg:cargo/some-crate@2.0.0"},
+		// Regression: the version is read from versionInfo, not the purl.
+		{Ecosystem: Golang, Name: "example.com/versionless", Version: "v1.4.0", PURL: "pkg:golang/example.com/versionless"},
 		// Regression: the golang subpath is part of the module path.
 		{Ecosystem: Golang, Name: "github.com/golang-jwt/jwt/v4", Version: "v4.5.1", PURL: "pkg:golang/github.com/golang-jwt/jwt@v4.5.1#v4"},
 		{Ecosystem: Golang, Name: "github.com/aws/aws-sdk-go-v2/service/s3", Version: "v1.88.4", PURL: "pkg:golang/github.com/aws/aws-sdk-go-v2@v1.88.4?type=module#service/s3/"},
@@ -158,7 +167,7 @@ func TestLoad(t *testing.T) {
 		// Regression: the relative name is only visible once decoded.
 		"encoded-relative-pkg": "purl does not name a module that OSV.dev can be queried about",
 		"malformed-ebuild":     "malformed ebuild purl",
-		"no-version-golang":    "purl does not name a module that OSV.dev can be queried about",
+		"no-version-golang":    "version is not queryable",
 		"other-ref-type":       "no purl",
 		"linux-kernel":         "unsupported purl type",
 		"no-refs":              "no purl",

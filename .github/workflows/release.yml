@@ -74,3 +74,14 @@ jobs:
         run: go tool goreleaser release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Moves the major tag (e.g. v2) to this release, after its assets are
+      # uploaded, so workflows can use flatcar/vex-automation@v2. Not run for
+      # rebuilds of older tags.
+      - name: Update major version tag
+        if: ${{ steps.semrel.outputs.tag }}
+        env:
+          TAG: ${{ steps.semrel.outputs.tag }}
+        run: |
+          git tag -f "${TAG%%.*}" "$TAG"
+          git push -f origin "${TAG%%.*}"

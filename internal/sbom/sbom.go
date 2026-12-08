@@ -246,16 +246,15 @@ func parseEbuildPurl(purl string) (category, name string, ok bool) {
 // "github.com/golang-jwt/jwt/v4". Without it, OSV.dev would be asked about
 // the parent module.
 //
+// The version may be missing, as it is read from versionInfo.
+//
 // Relative names such as "pkg:golang/../api@(devel)" are packages built
 // from inside their own module, not real modules, and are rejected.
 func parseModulePurl(purl string, ecosystem Ecosystem) (string, bool) {
 	rest := strings.TrimPrefix(purl, "pkg:"+string(ecosystem)+"/")
 	rest, subpath, _ := strings.Cut(rest, "#")
 	rest, _, _ = strings.Cut(rest, "?")
-	name, _, found := strings.Cut(rest, "@")
-	if !found {
-		return "", false
-	}
+	name, _, _ := strings.Cut(rest, "@")
 	name, err := url.PathUnescape(name)
 	if err != nil || name == "" || strings.HasPrefix(name, ".") {
 		return "", false
