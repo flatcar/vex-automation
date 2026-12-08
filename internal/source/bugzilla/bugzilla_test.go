@@ -272,6 +272,8 @@ func TestSnapshotValidation(t *testing.T) {
 			test.mutate(&snapshot)
 			if err := snapshot.Validate(); err == nil {
 				t.Fatal("unusable snapshot accepted")
+			} else if test.name == "legacy schema" && !strings.Contains(err.Error(), "--max-age=0") {
+				t.Fatalf("migration guidance would reuse the incompatible cache: %v", err)
 			}
 		})
 	}

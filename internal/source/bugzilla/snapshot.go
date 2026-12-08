@@ -67,7 +67,7 @@ type Snapshot struct {
 // Validate rejects legacy, unscoped or unusable inputs.
 func (snapshot Snapshot) Validate() error {
 	if snapshot.SchemaVersion != 2 {
-		return fmt.Errorf("bugzilla: snapshot schema must be 2; rerun sync-bugzilla with --sbom")
+		return fmt.Errorf("bugzilla: snapshot schema must be 2; rerun sync-bugzilla with --sbom and --max-age=0")
 	}
 	if err := validateBaseURL(snapshot.BaseURL); err != nil {
 		return err
