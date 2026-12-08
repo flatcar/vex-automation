@@ -64,6 +64,11 @@ func runSyncBugzilla(cmd *cobra.Command, options syncBugzillaOptions) error {
 	if options.baseURL == "" {
 		options.baseURL = bugzilla.DefaultBaseURL
 	}
+	sourceURL, err := bugzilla.ParseBaseURL(options.baseURL)
+	if err != nil {
+		return err
+	}
+	options.baseURL = sourceURL.String()
 	// Search the union once, not separately for each release of a diff.
 	var packages []sbom.Package
 	for _, path := range options.sbomPaths {
@@ -85,7 +90,14 @@ func runSyncBugzilla(cmd *cobra.Command, options syncBugzillaOptions) error {
 		}
 		cacheAge := time.Since(cachedSnapshot.Fetched)
 		cacheIsFresh := cacheAge >= 0 && cacheAge < options.maxAge
-		sourceMatches := strings.TrimRight(cachedSnapshot.BaseURL, "/") == options.baseURL
+		sourceMatches := false
+		if cacheErr == nil {
+			cachedURL, err := bugzilla.ParseBaseURL(cachedSnapshot.BaseURL)
+			if err != nil {
+				return err
+			}
+			sourceMatches = cachedURL.String() == options.baseURL
+		}
 		if cacheErr == nil && sourceMatches && cacheIsFresh {
 			missingNames := cachedSnapshot.MissingPackages(searchNames)
 			if len(missingNames) == 0 {

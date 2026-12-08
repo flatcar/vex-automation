@@ -44,7 +44,9 @@ While a cache is fresh, inventory expansion searches only previously unsearched
 packages and merges their hits without resetting the older records' age.
 Both cache expansion and overlapping search batches retain the newest observed
 report modification, even if a later response contains older metadata.
-Cache source comparison ignores trailing slashes on both stored and requested URLs.
+Cache source comparison shares the validated URL parser with acquisition.
+Scheme and DNS hostname casing and trailing slashes are normalized; mount-path
+case is preserved.
 Expired caches trigger a scoped metadata refresh, not modification-delta
 synchronization. Share the snapshot across jobs instead of syncing per release
 or package. Separate cache files/processes do not coordinate.
@@ -80,7 +82,7 @@ packages, additional qualified references, links, `affects` assertions and
 repeated package-name prose (including slash-separated names) remain unresolved.
 Any further `category/package` token requires review, including ordinary wording
 such as `read/write`. No English-word exceptions are guessed.
-Explicit `CVE-... in ...` and `CVE-... for ...` clauses, including `only` and
+Explicit `CVE-... in ...` and `CVE-... for ...` clauses, including `is`, `only` and
 parenthesized scopes, require review rather than assigning every alias to the
 prefix package.
 Plain CVE lists are accepted. Even ordinary descriptions can fall outside this

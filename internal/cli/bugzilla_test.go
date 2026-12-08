@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"log/slog"
 	"net/http"
@@ -84,15 +85,25 @@ func TestSyncBugzillaDefaultSourceReusesCache(t *testing.T) {
 
 func TestSyncBugzillaCacheNormalizesStoredSource(t *testing.T) {
 	fixture := writeDiffFixture(t)
-	for _, baseURL := range []string{bugzilla.DefaultBaseURL, "https://mirror.invalid/bugzilla"} {
-		t.Run(baseURL, func(t *testing.T) {
+	for _, test := range []struct {
+		stored    string
+		requested string
+		wantErr   bool
+	}{
+		{bugzilla.DefaultBaseURL + "/", bugzilla.DefaultBaseURL, false},
+		{"https://mirror.invalid/bugzilla/", "https://mirror.invalid/bugzilla", false},
+		{"https://BUGS.GENTOO.ORG/", bugzilla.DefaultBaseURL, false},
+		{"HTTPS://MIRROR.invalid/Bugzilla/", "https://mirror.invalid/Bugzilla", false},
+		{"https://mirror.invalid/bugzilla", "https://MIRROR.invalid/Bugzilla", true},
+	} {
+		t.Run(test.stored+"->"+test.requested, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "bugzilla.json")
 			writeBugzillaSnapshot(t, path)
 			snapshot, _, err := bugzilla.Load(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			snapshot.BaseURL = baseURL + "/"
+			snapshot.BaseURL = test.stored
 			if err := snapshot.Save(path); err != nil {
 				t.Fatal(err)
 			}
@@ -103,8 +114,15 @@ func TestSyncBugzillaCacheNormalizesStoredSource(t *testing.T) {
 			var output bytes.Buffer
 			cmd.SetOut(&output)
 			cmd.SetErr(&bytes.Buffer{})
-			cmd.SetArgs([]string{"sync-bugzilla", "--sbom", fixture.newSBOM, "--base-url", baseURL, "--output", path})
-			if err := cmd.Execute(); err != nil {
+			cmd.SetArgs([]string{"sync-bugzilla", "--sbom", fixture.newSBOM, "--base-url", test.requested, "--output", path})
+			err = cmd.Execute()
+			if test.wantErr {
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("case-sensitive source path was reused: %v / %s", err, output.String())
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(output.String(), "no requests") {

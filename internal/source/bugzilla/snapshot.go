@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 )
 
 const (
@@ -69,7 +70,7 @@ func (snapshot Snapshot) Validate() error {
 	if snapshot.SchemaVersion != 2 {
 		return fmt.Errorf("bugzilla: snapshot schema must be 2; rerun sync-bugzilla with --sbom and --max-age=0")
 	}
-	if err := validateBaseURL(snapshot.BaseURL); err != nil {
+	if _, err := ParseBaseURL(snapshot.BaseURL); err != nil {
 		return err
 	}
 	switch {
@@ -88,17 +89,29 @@ func (snapshot Snapshot) Validate() error {
 	return validateBugs(snapshot.Bugs)
 }
 
-func validateBaseURL(raw string) error {
-	address, err := url.Parse(raw)
+// ParseBaseURL validates a source URL and normalizes DNS casing and trailing slashes.
+func ParseBaseURL(raw string) (*url.URL, error) {
+	address, err := url.Parse(strings.TrimRight(raw, "/"))
 	if err != nil {
-		return fmt.Errorf("bugzilla: invalid base URL %q", raw)
+		return nil, fmt.Errorf("bugzilla: invalid base URL %q", raw)
 	}
 	isHTTP := address.Scheme == "https" || address.Scheme == "http"
 	hasRequestDetails := address.User != nil || strings.ContainsAny(raw, "?#")
 	if address.Host == "" || !isHTTP || hasRequestDetails {
-		return fmt.Errorf("bugzilla: invalid base URL %q", raw)
+		return nil, fmt.Errorf("bugzilla: invalid base URL %q", raw)
 	}
-	return nil
+	address.Scheme = strings.ToLower(address.Scheme)
+	// IPv6 zones are case-sensitive. Unicode hosts must reach acquisition's ASCII check unchanged.
+	if strings.Contains(address.Hostname(), ":") {
+		return address, nil
+	}
+	for _, character := range address.Hostname() {
+		if character > unicode.MaxASCII {
+			return address, nil
+		}
+	}
+	address.Host = strings.ToLower(address.Host)
+	return address, nil
 }
 
 func validateBugs(bugs []Bug) error {

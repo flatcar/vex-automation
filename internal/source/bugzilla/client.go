@@ -34,6 +34,11 @@ func (client *Client) Fetch(ctx context.Context, packageNames []string) (Snapsho
 	if baseURL == "" {
 		baseURL = DefaultBaseURL
 	}
+	address, err := ParseBaseURL(baseURL)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	baseURL = address.String()
 	snapshot := Snapshot{
 		SchemaVersion: 2,
 		BaseURL:       baseURL,
@@ -43,10 +48,6 @@ func (client *Client) Fetch(ctx context.Context, packageNames []string) (Snapsho
 	}
 	if err := snapshot.Validate(); err != nil {
 		return Snapshot{}, err
-	}
-	address, err := url.Parse(baseURL)
-	if err != nil {
-		return Snapshot{}, fmt.Errorf("bugzilla: invalid base URL %q", baseURL)
 	}
 	for _, character := range address.Hostname() {
 		if character > unicode.MaxASCII {

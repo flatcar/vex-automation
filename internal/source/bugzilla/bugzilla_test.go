@@ -47,7 +47,10 @@ func TestFetchRejectsPublicGentooSearches(t *testing.T) {
 }
 
 func TestFetchRejectsNonASCIIHosts(t *testing.T) {
-	for _, baseURL := range []string{"https://bugs\u3002gentoo.org", "https://\uff42\uff55\uff47\uff53.gentoo.org"} {
+	for _, baseURL := range []string{
+		"https://bugs\u3002gentoo.org", "https://\uff42\uff55\uff47\uff53.gentoo.org",
+		"https://\u0130.mirror.invalid",
+	} {
 		t.Run(baseURL, func(t *testing.T) {
 			snapshot := testSnapshot(testBug(123, "dev-libs/openssl: issue"))
 			snapshot.BaseURL = baseURL
@@ -557,6 +560,9 @@ func TestUnsupportedTitlesRemainUnresolved(t *testing.T) {
 		"dev-libs/openssl: CVE-2026-1234 for curl",
 		"dev-libs/openssl: CVE-2026-1234 (for curl)",
 		"dev-libs/openssl: CVE-2026-1234 [only for curl]",
+		"dev-libs/openssl: CVE-2026-1234 is in libressl",
+		"dev-libs/openssl: CVE-2026-1234 is only for LibreSSL",
+		"dev-libs/openssl: CVE-2026-1234 (is only in libressl)",
 	} {
 		t.Run(summary, func(t *testing.T) {
 			if name, reason := packageFromSummary(summary); name != "" || reason == "" {
