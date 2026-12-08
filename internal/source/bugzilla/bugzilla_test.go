@@ -229,6 +229,44 @@ func TestSearchDownloadBudget(t *testing.T) {
 	}
 }
 
+func TestFetchStopsAtExhaustedDownloadBudget(t *testing.T) {
+	var names []string
+	for index := range packageBatchSize + 1 {
+		names = append(names, fmt.Sprintf("dev-libs/package%d", index))
+	}
+	for _, test := range []struct {
+		name     string
+		packages []string
+		bugs     []Bug
+		wantErr  bool
+	}{
+		{"next batch", names, []Bug{}, true},
+		{"next page", names[:1], []Bug{testBug(123, names[0]+": issue")}, true},
+		{"completed search", names[:1], []Bug{}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			data, err := json.Marshal(map[string]any{"bugs": test.bugs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := string(data) + strings.Repeat(" ", maxSnapshotBytes-len(data))
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				_, _ = fmt.Fprint(w, body)
+			}))
+			defer server.Close()
+			_, err = (&Client{BaseURL: server.URL, interval: time.Nanosecond}).Fetch(t.Context(), test.packages)
+			if (err != nil) != test.wantErr || requests.Load() != 1 {
+				t.Fatalf("requests=%d error=%v, want one request and error=%t", requests.Load(), err, test.wantErr)
+			}
+			if err != nil && !strings.Contains(err.Error(), "download budget") {
+				t.Fatalf("missing budget diagnostic: %v", err)
+			}
+		})
+	}
+}
+
 func TestFetchStopsOnUpstreamFailure(t *testing.T) {
 	for _, status := range []int{http.StatusTooManyRequests, http.StatusServiceUnavailable, http.StatusInternalServerError} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
