@@ -45,6 +45,9 @@ func (client *Client) Fetch(ctx context.Context, packageNames []string) (Snapsho
 	}
 	slices.Sort(snapshot.Packages)
 	snapshot.Packages = slices.Compact(snapshot.Packages)
+	if len(snapshot.Packages) > maxRequests*packageBatchSize {
+		return Snapshot{}, fmt.Errorf("bugzilla: package scope exceeds %d names allowed by the %d-request budget", maxRequests*packageBatchSize, maxRequests)
+	}
 
 	bugs, err := client.search(ctx, baseURL, snapshot.Packages)
 	if err != nil {

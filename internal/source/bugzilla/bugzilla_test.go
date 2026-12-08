@@ -129,6 +129,36 @@ func TestFetchKeepsNewestOverlappingReport(t *testing.T) {
 	}
 }
 
+func TestFetchRejectsImpossibleInventoryWithoutRequests(t *testing.T) {
+	var names []string
+	for index := range maxRequests*packageBatchSize + 1 {
+		names = append(names, fmt.Sprintf("dev-libs/package%d", index))
+	}
+	for _, test := range []struct {
+		name     string
+		packages []string
+		requests int32
+		wantErr  bool
+	}{
+		{"over budget", names, 0, true},
+		{"empty results at limit", names[:len(names)-1], maxRequests, false},
+		{"duplicates do not consume batches", slices.Repeat(names[:1], len(names)), 1, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				_, _ = w.Write([]byte(`{"bugs":[]}`))
+			}))
+			defer server.Close()
+			_, err := (&Client{BaseURL: server.URL, interval: time.Nanosecond}).Fetch(t.Context(), test.packages)
+			if (err != nil) != test.wantErr || requests.Load() != test.requests {
+				t.Fatalf("requests=%d, error=%v; want requests=%d, error=%t", requests.Load(), err, test.requests, test.wantErr)
+			}
+		})
+	}
+}
+
 func TestFetchRejectsRepeatedPages(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"bugs": []Bug{testBug(123, "sys-fs/fuse: issue")}})

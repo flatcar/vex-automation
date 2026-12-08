@@ -17,6 +17,8 @@ Only IDs, aliases, titles, product/component, modification times and duplicate
 links are fetched. No comments, advisory pages or per-report enrichment.
 Requests are sequential, with five seconds between responses and the next
 request, a maximum of 100 requests and a cumulative 16 MiB response budget.
+Inventories exceeding 2,500 distinct names are rejected before any request:
+even empty results cannot fit their minimum batch count into the request budget.
 The CLI also defaults to a 15-minute timeout. Errors, including 429/503 and
 transport failures, stop the sync without automatic retries. `Retry-After` is
 included in HTTP errors; the client does not sleep and retry the overloaded API.
