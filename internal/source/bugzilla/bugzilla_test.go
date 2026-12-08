@@ -298,6 +298,26 @@ func TestReportValidationDiagnostics(t *testing.T) {
 	}
 }
 
+func TestSnapshotValidationDiagnostics(t *testing.T) {
+	for _, test := range []struct {
+		detail string
+		mutate func(*Snapshot)
+	}{
+		{"missing fetch time", func(snapshot *Snapshot) { snapshot.Fetched = time.Time{} }},
+		{"missing package scope", func(snapshot *Snapshot) { snapshot.Packages = nil }},
+		{"missing reports", func(snapshot *Snapshot) { snapshot.Bugs = nil }},
+	} {
+		t.Run(test.detail, func(t *testing.T) {
+			snapshot := testSnapshot(testBug(123, "dev-libs/openssl: issue"))
+			test.mutate(&snapshot)
+			err := snapshot.Validate()
+			if err == nil || err.Error() != "bugzilla: "+test.detail {
+				t.Fatalf("validation did not identify missing field: %v", err)
+			}
+		})
+	}
+}
+
 func TestSnapshotRoundTripAndFailedSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "new", "snapshot.json")
 	snapshot := testSnapshot(testBug(123, "dev-libs/openssl: issue"))

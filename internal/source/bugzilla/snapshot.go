@@ -72,8 +72,13 @@ func (snapshot Snapshot) Validate() error {
 	if err := validateBaseURL(snapshot.BaseURL); err != nil {
 		return err
 	}
-	if snapshot.Fetched.IsZero() || len(snapshot.Packages) == 0 || snapshot.Bugs == nil {
-		return fmt.Errorf("bugzilla: missing fetch time, package scope or reports")
+	switch {
+	case snapshot.Fetched.IsZero():
+		return fmt.Errorf("bugzilla: missing fetch time")
+	case len(snapshot.Packages) == 0:
+		return fmt.Errorf("bugzilla: missing package scope")
+	case snapshot.Bugs == nil:
+		return fmt.Errorf("bugzilla: missing reports")
 	}
 	for _, name := range snapshot.Packages {
 		if !packageName.MatchString(name) {
