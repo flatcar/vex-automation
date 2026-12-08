@@ -35,6 +35,28 @@ func writeBugzillaSnapshot(t *testing.T, path string) {
 	}
 }
 
+func TestSyncBugzillaInvalidOptionErrors(t *testing.T) {
+	for _, test := range []struct {
+		flag  string
+		value string
+		want  string
+	}{
+		{"--timeout", "-1s", "--timeout must be >= 0"},
+		{"--max-age", "-1s", "--max-age must be >= 0"},
+		{"--output", "", "--output must not be empty"},
+	} {
+		t.Run(test.flag, func(t *testing.T) {
+			cmd := NewRootCmd()
+			cmd.SetOut(&bytes.Buffer{})
+			cmd.SetErr(&bytes.Buffer{})
+			cmd.SetArgs([]string{"sync-bugzilla", "--sbom", "unused.spdx.json", test.flag, test.value})
+			if err := cmd.Execute(); err == nil || err.Error() != test.want {
+				t.Fatalf("got %v, want %q", err, test.want)
+			}
+		})
+	}
+}
+
 func TestSyncBugzillaDefaultSourceReusesCache(t *testing.T) {
 	fixture := writeDiffFixture(t)
 	path := filepath.Join(t.TempDir(), "bugzilla.json")

@@ -50,8 +50,13 @@ Failed searches leave the previous file untouched.`,
 }
 
 func runSyncBugzilla(cmd *cobra.Command, options syncBugzillaOptions) error {
-	if options.timeout < 0 || options.maxAge < 0 || options.output == "" {
-		return fmt.Errorf("--timeout and --max-age must be >= 0; --output must not be empty")
+	switch {
+	case options.timeout < 0:
+		return fmt.Errorf("--timeout must be >= 0")
+	case options.maxAge < 0:
+		return fmt.Errorf("--max-age must be >= 0")
+	case options.output == "":
+		return fmt.Errorf("--output must not be empty")
 	}
 	options.baseURL = strings.TrimRight(options.baseURL, "/")
 	if options.baseURL == "" {
