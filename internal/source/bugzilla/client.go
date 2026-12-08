@@ -45,9 +45,6 @@ func (client *Client) Fetch(ctx context.Context, packageNames []string) (Snapsho
 	}
 	slices.Sort(snapshot.Packages)
 	snapshot.Packages = slices.Compact(snapshot.Packages)
-	if len(snapshot.Packages) > maxRequests*packageBatchSize {
-		return Snapshot{}, fmt.Errorf("bugzilla: package scope exceeds %d names allowed by the %d-request budget", maxRequests*packageBatchSize, maxRequests)
-	}
 
 	bugs, err := client.search(ctx, baseURL, snapshot.Packages)
 	if err != nil {
@@ -70,14 +67,15 @@ func (client *Client) search(ctx context.Context, baseURL string, packageNames [
 	// Batches share one clock and budget, so switching packages cannot bypass them.
 	var nextRequestAt time.Time
 	requestCount := 0
+	remainingBatches := (len(packageNames) + packageBatchSize - 1) / packageBatchSize
 	remainingBytes := maxSnapshotBytes
 	bugs := []Bug{}
 
 	for batch := range slices.Chunk(packageNames, packageBatchSize) {
 		lastBugID := 0
 		for {
-			if requestCount >= maxRequests {
-				return nil, fmt.Errorf("bugzilla: search exceeded %d requests", maxRequests)
+			if requestCount+remainingBatches > maxRequests {
+				return nil, fmt.Errorf("bugzilla: search cannot complete within %d requests", maxRequests)
 			}
 			select {
 			case <-ctx.Done():
@@ -110,6 +108,7 @@ func (client *Client) search(ctx context.Context, baseURL string, packageNames [
 
 			// Bugzilla may cap pages below our limit. Only an empty page ends a batch.
 			if len(page) == 0 {
+				remainingBatches--
 				break
 			}
 			for _, bug := range page {

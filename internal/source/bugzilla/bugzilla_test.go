@@ -129,25 +129,31 @@ func TestFetchKeepsNewestOverlappingReport(t *testing.T) {
 	}
 }
 
-func TestFetchRejectsImpossibleInventoryWithoutRequests(t *testing.T) {
+func TestFetchReservesRequestBudgetForRemainingBatches(t *testing.T) {
 	var names []string
 	for index := range maxRequests*packageBatchSize + 1 {
 		names = append(names, fmt.Sprintf("dev-libs/package%d", index))
 	}
 	for _, test := range []struct {
-		name     string
-		packages []string
-		requests int32
-		wantErr  bool
+		name        string
+		packages    []string
+		requests    int32
+		wantErr     bool
+		firstHasHit bool
 	}{
-		{"over budget", names, 0, true},
-		{"empty results at limit", names[:len(names)-1], maxRequests, false},
-		{"duplicates do not consume batches", slices.Repeat(names[:1], len(names)), 1, false},
+		{"over budget", names, 0, true, false},
+		{"empty results at limit", names[:len(names)-1], maxRequests, false, false},
+		{"duplicates do not consume batches", slices.Repeat(names[:1], len(names)), 1, false, false},
+		{"first hit makes remaining batches impossible", names[:len(names)-1], 1, true, true},
+		{"one extra page fits at limit", names[:(maxRequests-1)*packageBatchSize], maxRequests, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				requests.Add(1)
+				if requests.Add(1) == 1 && test.firstHasHit {
+					_ = json.NewEncoder(w).Encode(map[string]any{"bugs": []Bug{testBug(123, "dev-libs/package0: issue")}})
+					return
+				}
 				_, _ = w.Write([]byte(`{"bugs":[]}`))
 			}))
 			defer server.Close()
