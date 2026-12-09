@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+# [2.7.0](https://github.com/flatcar/vex-automation/compare/v2.6.0...v2.7.0) (2026-12-09)
+
+### Features
+
+* add Gentoo Bugzilla package reports ([#24](https://github.com/flatcar/vex-automation/issues/24)) ([9eb84b6](https://github.com/flatcar/vex-automation/commit/9eb84b68adf8a07e01dfbd1413f59f46a8ef0926))
+
 # [2.6.0](https://github.com/flatcar/vex-automation/compare/v2.5.0...v2.6.0) (2026-12-08)
 
 ### Features
