@@ -57,6 +57,17 @@ func (p Package) FullName() string {
 	return p.Category + "/" + p.Name
 }
 
+// EbuildsByName indexes every installed version by its Gentoo package identity.
+func EbuildsByName(packages []Package) map[string][]Package {
+	installed := map[string][]Package{}
+	for _, pkg := range packages {
+		if pkg.Ecosystem == Ebuild {
+			installed[pkg.FullName()] = append(installed[pkg.FullName()], pkg)
+		}
+	}
+	return installed
+}
+
 // Document is what Load returns.
 type Document struct {
 	// Name is the SPDX document name. Flatcar's embeds the channel and
@@ -214,6 +225,14 @@ func parseEbuildPurl(purl string) (category, name string, ok bool) {
 	rest, _, _ = strings.Cut(rest, "?")
 	category, name, found := strings.Cut(rest, "/")
 	if !found || category == "" || name == "" {
+		return "", "", false
+	}
+	category, err := url.PathUnescape(category)
+	if err != nil {
+		return "", "", false
+	}
+	name, err = url.PathUnescape(name)
+	if err != nil {
 		return "", "", false
 	}
 	return category, name, true

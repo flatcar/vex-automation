@@ -234,6 +234,37 @@ The `stdlib` version also loses any GOEXPERIMENT suffix Syft keeps from `runtime
 (`go1.26.10-X:nodwarf5` is queried as `1.26.10`), since OSV.dev would read it as a
 pre-release and report vulnerabilities that 1.26.10 already fixed.
 
+#### Optional Gentoo Bugzilla reports
+
+Public Gentoo REST searches are blocked: its [bot policy](https://bugs.gentoo.org/bots.html)
+requires an exception that this project does not have documented. Fetching requires
+`--base-url` pointing to a source whose operator permits automated searches.
+No approved mirror is supplied. Existing snapshots remain usable offline.
+
+`sync-bugzilla` requires `--sbom` and caches security-report metadata for its
+ebuild names in `bugzilla-data.json` (override with `--output`). Repeat `--sbom`
+for both releases of a diff. It includes resolved reports, but never downloads
+comments or the full security corpus.
+
+A matching cache is reused for 24 hours without requests. Searches are batched,
+sequential and paced with five-second pauses; errors stop without retries and
+leave the old file untouched. Share this snapshot across jobs instead of syncing
+per release. Fresh-cache expansion searches only new packages; expiration
+refreshes the scoped metadata, not modification deltas.
+`--max-age=0` forces refresh and replaces old schema 1 files.
+
+Pass `--bugzilla-file bugzilla-data.json` to `generate` or `diff` to include these
+reports. Matching is offline and uses exact ebuild package identities. Reports
+without evaluated version ranges are `under_investigation`, not speculative
+`affected` or `fixed` claims. Existing GLSA verdicts for the same exact package
+retain precedence over package-only references; Bugzilla evidence is still cited.
+Both sides of a diff use the same snapshot, and Bugzilla-only candidates do not
+become security-fix changelog entries.
+
+The output records the snapshot hash, source, fetch time and unresolved-report count.
+Bugzilla is opt-in and independent of `--osv`; `--osv=false` does not disable a
+selected snapshot. See [`internal/source/bugzilla`](internal/source/bugzilla).
+
 #### 5. Diffing two releases
 
 `diff` matches two SBOMs (usually the previous and the new release of one channel) against

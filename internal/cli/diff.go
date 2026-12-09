@@ -84,6 +84,14 @@ func runDiff(cmd *cobra.Command, opts diffOptions) error {
 		Old: diff.Side{Doc: oldDoc, Findings: glsa.Match(oldDoc.Ebuilds, glsas, opts.arch)},
 		New: diff.Side{Doc: newDoc, Findings: glsa.Match(newDoc.Ebuilds, glsas, opts.arch)},
 	}
+	bugzilla, err := opts.loadBugzilla(oldDoc, newDoc)
+	if err != nil {
+		return err
+	}
+	if bugzilla != nil {
+		in.Old.Findings = append(in.Old.Findings, bugzilla.matcher.Match(oldDoc.Ebuilds)...)
+		in.New.Findings = append(in.New.Findings, bugzilla.matcher.Match(newDoc.Ebuilds)...)
+	}
 	if opts.osvEnabled {
 		if err := addOSVFindings(cmd.Context(), opts, &in); err != nil {
 			return err
@@ -97,7 +105,7 @@ func runDiff(cmd *cobra.Command, opts diffOptions) error {
 	}
 
 	result := diff.Compute(in)
-	result.Tooling = opts.tooling("diff", skippedGLSAs)
+	result.Tooling = opts.tooling("diff", skippedGLSAs, bugzilla)
 	result.Old = releaseOf(oldDoc)
 	result.New = releaseOf(newDoc)
 	result.NotChecked.OSVDisabled = !opts.osvEnabled

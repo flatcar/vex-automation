@@ -31,6 +31,7 @@ type Metadata struct {
 var sourceLabels = []struct{ source, label string }{
 	{vuln.SourceGLSA, "Gentoo GLSA"},
 	{vuln.SourceOSV, "OSV.dev advisory"},
+	{vuln.SourceBugzilla, "Gentoo Bugzilla"},
 }
 
 // Build makes a document with one statement per vulnerability. A release
@@ -54,7 +55,7 @@ func Build(findings []vuln.Finding, meta Metadata) (*vex.VEX, error) {
 	doc.Timestamp = &timestamp
 
 	findingsByID := map[string][]vuln.Finding{}
-	for _, finding := range findings {
+	for _, finding := range vuln.Resolve(findings) {
 		findingsByID[finding.CVE] = append(findingsByID[finding.CVE], finding)
 	}
 	for _, id := range slices.Sorted(maps.Keys(findingsByID)) {
@@ -63,6 +64,9 @@ func Build(findings []vuln.Finding, meta Metadata) (*vex.VEX, error) {
 			return nil, fmt.Errorf("vexgen: %s has findings with unknown status", id)
 		}
 		statement := newStatement(id, worst, meta.ProductID)
+		if hasSupportingEvidence(findingsByID[id]) {
+			statement.StatusNotes = evidenceNotes(findingsByID[id])
+		}
 		statement.Timestamp = &timestamp
 		doc.Statements = append(doc.Statements, statement)
 	}
@@ -119,6 +123,40 @@ func statusNotes(findings []vuln.Finding) string {
 	for _, finding := range findings {
 		if finding.Note != "" {
 			notes = append(notes, finding.Note)
+		}
+	}
+
+	return strings.Join(sortedUnique(notes), "; ")
+}
+
+func hasSupportingEvidence(findings []vuln.Finding) bool {
+	for _, finding := range findings {
+		if finding.Candidate || len(finding.References) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func evidenceNotes(findings []vuln.Finding) string {
+	var notes []string
+	for _, finding := range findings {
+		for i, reference := range vuln.ReferencesOf(finding) {
+			label := string(finding.Status)
+			if i > 0 {
+				label = "supporting reference"
+			}
+			citation := strings.TrimSpace(reference.Source + " " + reference.RefID)
+			for _, source := range sourceLabels {
+				if reference.Source == source.source {
+					citation = strings.TrimSpace(source.label + " " + reference.RefID)
+					break
+				}
+			}
+			if reference.Note != "" {
+				citation += ": " + reference.Note
+			}
+			notes = append(notes, fmt.Sprintf("%s (%s): %s", finding.Package.PURL, label, citation))
 		}
 	}
 	return strings.Join(sortedUnique(notes), "; ")

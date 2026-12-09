@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/flatcar/vex-automation/internal/diff"
+	"github.com/flatcar/vex-automation/internal/source/bugzilla"
 )
 
 // sbomJSON builds a minimal SPDX SBOM named after the given release
@@ -305,6 +307,20 @@ func TestDiffCmdCurlUpstreamVersions(t *testing.T) {
 		"CURL-CVE-2024-11053": {"8.11.0", "8.10.1"},
 		"CURL-CVE-2026-13608": {"8.22.0", "8.21.0"},
 	})
+	snapshotPath := filepath.Join(dir, "bugzilla.json")
+	now := time.Now().UTC()
+	snapshot := bugzilla.Snapshot{
+		SchemaVersion: 2, BaseURL: bugzilla.DefaultBaseURL,
+		Packages: []string{"net-misc/curl"}, Fetched: now,
+		Bugs: []bugzilla.Bug{{
+			ID: 123, Summary: "net-misc/curl: security report", Modified: now,
+			Product: bugzilla.Product, Component: bugzilla.Component,
+			Alias: []string{"CVE-2024-11053", "CVE-2026-0001", "CVE-2026-13608"},
+		}},
+	}
+	if err := snapshot.Save(snapshotPath); err != nil {
+		t.Fatal(err)
+	}
 
 	run := func(args ...string) []string {
 		t.Helper()
@@ -320,6 +336,11 @@ func TestDiffCmdCurlUpstreamVersions(t *testing.T) {
 		for _, e := range res.Entries {
 			if e.Bucket == diff.BucketFixed {
 				fixed = append(fixed, e.ID)
+				if slices.Contains(args, "--bugzilla-file") &&
+					(!slices.Contains(e.Sources, "bugzilla") || !slices.Contains(e.Advisories, "123") ||
+						!strings.Contains(strings.Join(e.Notes, " "), "https://bugs.gentoo.org/123")) {
+					t.Errorf("curl correction lost Bugzilla evidence: %+v", e)
+				}
 			}
 		}
 		return fixed
@@ -333,6 +354,9 @@ func TestDiffCmdCurlUpstreamVersions(t *testing.T) {
 	}
 	if got, want := strings.Join(run("--osv=false"), ","), "CVE-2024-11053,CVE-2026-0001,CVE-2026-13608"; got != want {
 		t.Errorf("with --osv=false fixed = %s, want %s", got, want)
+	}
+	if got, want := strings.Join(run("--osv-base-url", srv.URL, "--bugzilla-file", snapshotPath), ","), "CVE-2026-0001,CVE-2026-13608"; got != want {
+		t.Errorf("with Bugzilla evidence fixed = %s, want %s", got, want)
 	}
 }
 

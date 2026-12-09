@@ -212,6 +212,25 @@ func TestLoadInvalidJSON(t *testing.T) {
 	}
 }
 
+func TestParseEbuildPurlDecodesNameComponents(t *testing.T) {
+	for _, test := range []struct {
+		purl, category, name string
+		ok                   bool
+	}{
+		{"pkg:ebuild/%64ev-libs/libsigc%2B%2B@3.0", "dev-libs", "libsigc++", true},
+		{"pkg:ebuild/dev-libs/libsigc++@3.0", "dev-libs", "libsigc++", true},
+		{"pkg:ebuild/dev%/libsigc++@3.0", "", "", false},
+		{"pkg:ebuild/dev-libs/libsigc%@3.0", "", "", false},
+	} {
+		t.Run(test.purl, func(t *testing.T) {
+			category, name, ok := parseEbuildPurl(test.purl)
+			if category != test.category || name != test.name || ok != test.ok {
+				t.Fatalf("got %q/%q (%v), want %q/%q (%v)", category, name, ok, test.category, test.name, test.ok)
+			}
+		})
+	}
+}
+
 func TestOSVVersion(t *testing.T) {
 	cases := []struct {
 		ecosystem      Ecosystem
