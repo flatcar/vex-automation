@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ossf/osv-schema/bindings/go/osvschema"
 	"golang.org/x/sync/errgroup"
@@ -49,6 +50,10 @@ type Vulnerability struct {
 type Client struct {
 	BaseURL              string
 	VulnFetchConcurrency int
+	// CacheDir enables persistent caching. CacheMaxAge bounds reuse; zero
+	// refreshes entries without reading old ones. An empty directory disables it.
+	CacheDir    string
+	CacheMaxAge time.Duration
 	// config replaces osvdev.DefaultConfig() when set; tests use it to skip retry waits.
 	config *osvdev.ClientConfig
 }
@@ -56,7 +61,55 @@ type Client struct {
 // Query returns the vulnerabilities affecting each package. Packages
 // without vulnerabilities are not in the result.
 func (c *Client) Query(ctx context.Context, pkgs []Package) (map[Package][]Vulnerability, error) {
-	idsByPackage, err := c.queryIDs(ctx, unique(pkgs))
+	pkgs = unique(pkgs)
+	if len(pkgs) == 0 {
+		return c.queryFresh(ctx, pkgs)
+	}
+	ordered := slices.Clone(pkgs)
+	slices.SortFunc(ordered, func(a, b Package) int {
+		return cmp.Or(strings.Compare(a.Ecosystem, b.Ecosystem), strings.Compare(a.Name, b.Name), strings.Compare(a.Version, b.Version))
+	})
+	key := c.cacheKey("query-set", ordered)
+	cached, found, err := loadCached[[][]Vulnerability](c, key)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(cached) != len(ordered) {
+			return nil, fmt.Errorf("osv: incomplete query snapshot (use --osv-cache-max-age=0 to replace)")
+		}
+		result := map[Package][]Vulnerability{}
+		for i, pkg := range ordered {
+			for _, record := range cached[i] {
+				if record.ID == "" {
+					return nil, fmt.Errorf("osv: query snapshot has an empty advisory ID (use --osv-cache-max-age=0 to replace)")
+				}
+			}
+			if len(cached[i]) > 0 {
+				result[pkg] = cached[i]
+			}
+		}
+		return result, nil
+	}
+	result, err := c.queryFresh(ctx, pkgs)
+	if err != nil {
+		return nil, err
+	}
+	cached = make([][]Vulnerability, len(ordered))
+	for i, pkg := range ordered {
+		cached[i] = result[pkg]
+	}
+	if err := saveCached(c, key, cached); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (c *Client) queryFresh(ctx context.Context, pkgs []Package) (map[Package][]Vulnerability, error) {
+	idsByPackage, err := c.queryIDs(ctx, pkgs)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +142,36 @@ func (c *Client) Query(ctx context.Context, pkgs []Package) (map[Package][]Vulne
 // Get fetches the records with the given IDs. IDs OSV.dev has no record
 // for are left out instead of failing.
 func (c *Client) Get(ctx context.Context, ids []string) (map[string]Vulnerability, error) {
-	return c.fetchVulnerabilities(ctx, ids, true)
+	ids = unique(ids)
+	if len(ids) == 0 {
+		return c.fetchVulnerabilities(ctx, ids, true)
+	}
+	ordered := slices.Clone(ids)
+	slices.Sort(ordered)
+	key := c.cacheKey("advisory-set", ordered)
+	records, found, err := loadCached[map[string]Vulnerability](c, key)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for id, record := range records {
+			if !slices.Contains(ids, id) || record.ID == "" || (record.ID != id && !slices.Contains(record.Aliases, id)) {
+				return nil, fmt.Errorf("osv: invalid advisory snapshot for %q (use --osv-cache-max-age=0 to replace)", id)
+			}
+		}
+		return records, nil
+	}
+	records, err = c.fetchVulnerabilities(ctx, ids, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := saveCached(c, key, records); err != nil {
+		return nil, err
+	}
+	return records, nil
 }
 
 func (c *Client) api() *osvdev.OSVClient {

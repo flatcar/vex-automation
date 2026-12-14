@@ -38,6 +38,7 @@ const fetchedHead = plumbing.ReferenceName("refs/flatcar-vex/upstream")
 type SyncResult struct {
 	Dest      string
 	Cloned    bool // true for a new clone, false for an update
+	Reused    bool // true when a fresh, clean local mirror was used without fetching
 	FileCount int  // glsa-*.xml files in Dest after syncing
 	// OldCommit is the commit before an update; empty after a clone, or if
 	// the existing checkout had no commit (e.g. an interrupted clone).

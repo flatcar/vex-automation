@@ -32,7 +32,8 @@ fixed, not_affected or under_investigation) for this release.
 
 It also queries OSV.dev (https://osv.dev) for every golang/cargo package in
 the SBOM, which the GLSA corpus doesn't cover, and merges those findings into
-the same document. This requires network access. Pass --osv=false to work
+the same document. Cache misses require network access; --osv-cache-max-age=0
+forces fresh queries and records. Pass --osv=false to work
 offline; the document's "tooling" field then records that golang/cargo
 packages were not checked. Likewise, when --allow-glsa-errors skips
 unparseable advisories, "tooling" records how many were skipped.`,

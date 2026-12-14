@@ -128,7 +128,7 @@ func runDiff(cmd *cobra.Command, opts diffOptions) error {
 func addOSVFindings(ctx context.Context, opts diffOptions, in *diff.Input) error {
 	ctx, cancel := withTimeout(ctx, opts.osvTimeout)
 	defer cancel()
-	client := &osv.Client{BaseURL: opts.osvBaseURL}
+	client := opts.osvClient()
 
 	if err := applyCurlAdvisories(ctx, client, in); err != nil {
 		return fmt.Errorf("fetching curl advisories from OSV.dev: %w", err)

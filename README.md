@@ -99,7 +99,7 @@ curl -LO https://stable.release.flatcar-linux.net/amd64-usr/current/flatcar_prod
 #### 2. Sync the GLSA corpus
 
 `sync-glsa` clones Gentoo's GLSA advisory corpus into a local directory. Run it once to
-fetch everything, and run it again any time later to update to the latest advisories
+fetch everything, and run it again any time later to reuse or update the advisories
 in place (it's safe to re-run repeatedly, e.g. from a cron job or CI step). It has git
 built in, so git does not need to be installed, and the result line names the exact
 upstream commit the advisories come from:
@@ -116,7 +116,15 @@ Cloned GLSA mirror at ./glsa-data (3870 advisories, bffa9cc50d60)
 Each step is printed to stderr as it starts (plus a download progress meter on a terminal), and
 the result line goes to stdout. Gentoo's server can take a few minutes to answer.
 
-Running the same command again later updates the existing mirror instead of re-cloning.
+Running the same command again reuses a clean mirror synced from the same `--repo`
+within `--max-age`, without contacting upstream. The default is 24 hours.
+To fetch the latest advisories regardless of age, force a refresh:
+
+```console
+./bin/flatcar-vex sync-glsa --dest ./glsa-data --max-age=0
+```
+
+An expired mirror updates instead of re-cloning.
 The update makes the directory match upstream exactly, so don't keep other files in it;
 if it finds local changes it says how many it discards:
 
@@ -139,6 +147,9 @@ Useful flags:
   existing `--dest` re-points it at the new remote. A local repository path also works, but
   needs git installed.
 - `--timeout` – cap how long the clone/update is allowed to run before giving up (default `5m`).
+- `--max-age` – bound local reuse; zero always fetches. Changed repository, commit or
+  tracked/untracked local files trigger an update. Failed updates return an error,
+  never a stale success.
 
 You can also skip `sync-glsa` and clone the repository yourself with
 `git clone --depth 1 https://anongit.gentoo.org/git/data/glsa.git glsa-data`; `--glsa-dir`
@@ -216,11 +227,28 @@ Every CVE alias of an OSV.dev record gets its own statement. Records linked by a
 packages: each is reported under every CVE of the group, or under the group's smallest
 ID when none has a CVE.
 
-Unlike GLSA, this requires live network access and there is no local corpus to sync
-first, since OSV.dev's API is queried directly with each package's exact version (see
+Unlike GLSA, there is no local corpus to sync first. OSV.dev's API is queried
+with each package's exact version on a cache miss (see
 [`docs/multi-source-proposal.md`](./docs/multi-source-proposal.md) for the full design
 rationale). Paginated results are followed, and network, rate-limit and server errors are
-retried with backoff. Pass `--osv=false` to work offline; a warning is logged and the document's
+retried with backoff. Complete query sets (including empty results and their fetched
+advisory records) are cached together. Advisory GET sets (including 404s and the diff's
+curl rechecks) are cached separately. Equivalent sets are reused within
+`--osv-cache-max-age`, regardless of input order or duplicates. Keys include the API
+server and every ecosystem/name/version query, or every requested advisory ID.
+A missing or expired set fetches the entire set again, never combining independently
+cached package versions or advisory records from different passes. This keeps both
+sides of a diff on the same source data. Legacy per-item cache entries are not reused.
+Entries carry their own fetch time and cache format version; reading them never extends
+their lifetime. Cache misses and expired entries require network access. Fetch or cache
+errors fail the command, without silently falling back to stale results.
+
+```console
+./bin/flatcar-vex generate --sbom ./flatcar_production_image_sbom.json --glsa-dir ./glsa-data --osv-cache-max-age=0
+```
+
+Use the same cache directory on subsequent runs to avoid equivalent requests.
+Pass `--osv=false` to skip this source offline; a warning is logged and the document's
 `tooling` field records that golang/cargo packages were not checked.
 
 Useful flags:
@@ -229,6 +257,10 @@ Useful flags:
 - `--osv-base-url` – override the OSV.dev API base URL, e.g. for testing or a private mirror
   (default `https://api.osv.dev`).
 - `--osv-timeout` – cap how long OSV.dev matching is allowed to run (default `5m`).
+- `--osv-cache-dir` – persistent cache directory (default `.local/source-cache/osv`);
+  an empty value disables all cache reads and writes.
+- `--osv-cache-max-age` – reuse entries younger than this duration (default `24h`);
+  zero fetches fresh results and replaces old or incompatible entries.
 
 The `stdlib` version also loses any GOEXPERIMENT suffix Syft keeps from `runtime.Version()`
 (`go1.26.10-X:nodwarf5` is queried as `1.26.10`), since OSV.dev would read it as a
