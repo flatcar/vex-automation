@@ -6,12 +6,14 @@ copy (`Sync`), read it (`LoadDir`) and check packages against it (`Match`).
 ## Sync
 
 The CLI uses `SyncWithMaxAge` to reuse a clean, unchanged mirror within `--max-age`.
-Metadata in `.git/flatcar-vex-sync.json` records its format version, source URL,
-commit and successful sync time. Changed sources, commits or local files (including
-ignored advisory files) cause a
-normal sync; expired and future timestamps cannot be reused. `--max-age=0` bypasses
+Metadata in the repository storage's `flatcar-vex-sync.json` records its format
+version, source URL, commit and successful sync time. Changed sources, commits or
+local files (including ignored advisory files) cause a normal sync; expired and
+future timestamps cannot be reused. `--max-age=0` bypasses
 metadata reads and always syncs, also repairing incompatible metadata. Errors never
 fall back to the old checkout. The `Sync` function itself always fetches.
+Local source paths are resolved to absolute paths before syncing and comparing
+cache identity. Separate-git-dir checkouts store metadata in their actual git directory.
 
 `Sync` clones Gentoo's GLSA repository into a directory, or updates an existing clone,
 using go-git, so no `git` binary is needed for an https URL. It fetches only the latest

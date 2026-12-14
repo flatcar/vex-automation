@@ -3,6 +3,7 @@ package glsa
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/transport"
+	"github.com/go-git/go-git/v5/storage/filesystem"
 )
 
 type syncCache struct {
@@ -21,8 +24,12 @@ type syncCache struct {
 	Fetched time.Time
 }
 
-func syncCachePath(dest string) string {
-	return filepath.Join(dest, ".git", "flatcar-vex-sync.json")
+func syncCachePath(repo *git.Repository) (string, error) {
+	storage, ok := repo.Storer.(*filesystem.Storage)
+	if !ok {
+		return "", errors.New("glsa sync: repository is not stored on disk")
+	}
+	return filepath.Join(storage.Filesystem().Root(), "flatcar-vex-sync.json"), nil
 }
 
 // SyncWithMaxAge reuses a clean mirror last synced from repoURL less than
@@ -36,6 +43,16 @@ func SyncWithMaxAge(ctx context.Context, dest, repoURL string, progress io.Write
 	}
 	if repoURL == "" {
 		repoURL = DefaultRepoURL
+	}
+	endpoint, err := transport.NewEndpoint(repoURL)
+	if err != nil {
+		return SyncResult{}, fmt.Errorf("glsa sync: parsing repository URL: %w", err)
+	}
+	if endpoint.Protocol == "file" {
+		repoURL, err = filepath.Abs(endpoint.Path)
+		if err != nil {
+			return SyncResult{}, fmt.Errorf("glsa sync: resolving local repository path: %w", err)
+		}
 	}
 	if maxAge > 0 {
 		result, found, err := reuseMirror(dest, repoURL, maxAge)
@@ -58,14 +75,33 @@ func SyncWithMaxAge(ctx context.Context, dest, repoURL string, progress io.Write
 	if err != nil {
 		return SyncResult{}, fmt.Errorf("glsa sync: encoding cache metadata: %w", err)
 	}
-	if err := replaceFile(syncCachePath(dest), data); err != nil {
+	repo, err := git.PlainOpen(dest)
+	if err != nil {
+		return SyncResult{}, fmt.Errorf("glsa sync: opening synced mirror: %w", err)
+	}
+	path, err := syncCachePath(repo)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	if err := replaceFile(path, data); err != nil {
 		return SyncResult{}, fmt.Errorf("glsa sync: saving cache metadata: %w", err)
 	}
 	return result, nil
 }
 
 func reuseMirror(dest, repoURL string, maxAge time.Duration) (SyncResult, bool, error) {
-	data, err := os.ReadFile(syncCachePath(dest))
+	repo, err := git.PlainOpen(dest)
+	if errors.Is(err, git.ErrRepositoryNotExists) {
+		return SyncResult{}, false, nil
+	}
+	if err != nil {
+		return SyncResult{}, false, fmt.Errorf("glsa sync: opening cached mirror: %w", err)
+	}
+	path, err := syncCachePath(repo)
+	if err != nil {
+		return SyncResult{}, false, err
+	}
+	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return SyncResult{}, false, nil
 	}
@@ -82,10 +118,6 @@ func reuseMirror(dest, repoURL string, maxAge time.Duration) (SyncResult, bool, 
 	age := time.Since(entry.Fetched)
 	if entry.RepoURL != repoURL || age < 0 || age >= maxAge {
 		return SyncResult{}, false, nil
-	}
-	repo, err := git.PlainOpen(dest)
-	if err != nil {
-		return SyncResult{}, false, fmt.Errorf("glsa sync: opening cached mirror: %w", err)
 	}
 	commit, err := headCommit(repo)
 	if err != nil {
