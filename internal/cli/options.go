@@ -31,6 +31,8 @@ type sharedOptions struct {
 	osvEnabled      bool
 	osvBaseURL      string
 	osvTimeout      time.Duration
+	osvCacheDir     string
+	osvCacheMaxAge  time.Duration
 	allowGLSAErrors bool
 	bugzillaFile    string
 }
@@ -40,9 +42,11 @@ func (o *sharedOptions) addFlags(cmd *cobra.Command) {
 	flags.StringVar(&o.glsaDir, "glsa-dir", "", "path to a local directory containing GLSA *.xml files (required)")
 	flags.StringVarP(&o.outPath, "output", "o", "", "output file path (default: stdout)")
 	flags.StringVar(&o.arch, "arch", "amd64", "architecture to match GLSA entries against")
-	flags.BoolVar(&o.osvEnabled, "osv", true, "match golang/cargo SBOM packages against OSV.dev (requires network access; --osv=false leaves them unchecked)")
+	flags.BoolVar(&o.osvEnabled, "osv", true, "match golang/cargo SBOM packages against OSV.dev (cache misses need network; --osv=false leaves them unchecked)")
 	flags.StringVar(&o.osvBaseURL, "osv-base-url", osv.DefaultBaseURL, "OSV.dev API base URL (override for testing or a private mirror)")
 	flags.DurationVar(&o.osvTimeout, "osv-timeout", defaultOSVTimeout, "maximum time to allow OSV.dev matching to run")
+	flags.StringVar(&o.osvCacheDir, "osv-cache-dir", ".local/source-cache/osv", "persistent OSV cache directory (empty disables caching)")
+	flags.DurationVar(&o.osvCacheMaxAge, "osv-cache-max-age", 24*time.Hour, "reuse OSV queries and records younger than this (0 forces refresh)")
 	flags.BoolVar(&o.allowGLSAErrors, "allow-glsa-errors", false, "continue with the remaining advisories when some GLSA files fail to parse, instead of failing")
 	flags.StringVar(&o.bugzillaFile, "bugzilla-file", "", "optional local Gentoo Bugzilla snapshot from sync-bugzilla (package references, not version verdicts)")
 	_ = cmd.MarkFlagRequired("glsa-dir")
@@ -54,6 +58,9 @@ func (o *sharedOptions) validate() error {
 	}
 	if o.osvTimeout < 0 {
 		return errors.New("--osv-timeout must be >= 0 unless --osv=false")
+	}
+	if o.osvCacheMaxAge < 0 {
+		return errors.New("--osv-cache-max-age must be >= 0 unless --osv=false")
 	}
 	if o.osvBaseURL == "" {
 		return errors.New("--osv-base-url must not be empty unless --osv=false")
@@ -124,7 +131,7 @@ func (o *sharedOptions) matchOSV(ctx context.Context, docs ...sbom.Document) ([]
 			}
 		}
 	}
-	findings, err := osv.Match(ctx, modules, &osv.Client{BaseURL: o.osvBaseURL})
+	findings, err := osv.Match(ctx, modules, o.osvClient())
 	if err != nil {
 		return nil, err
 	}
@@ -142,6 +149,10 @@ func (o *sharedOptions) matchOSV(ctx context.Context, docs ...sbom.Document) ([]
 		}
 	}
 	return perDoc, nil
+}
+
+func (o *sharedOptions) osvClient() *osv.Client {
+	return &osv.Client{BaseURL: o.osvBaseURL, CacheDir: o.osvCacheDir, CacheMaxAge: o.osvCacheMaxAge}
 }
 
 // withTimeout limits ctx to timeout (0 means no limit).

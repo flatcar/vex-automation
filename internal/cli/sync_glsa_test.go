@@ -106,7 +106,7 @@ func TestSyncGLSACmdReportsProgressAndChanges(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		cmd.SetOut(&stdout)
 		cmd.SetErr(&stderr)
-		cmd.SetArgs([]string{"sync-glsa", "--dest", dest, "--repo", upstream})
+		cmd.SetArgs([]string{"sync-glsa", "--dest", dest, "--repo", upstream, "--max-age=0"})
 		if err := cmd.Execute(); err != nil {
 			t.Fatalf("Execute: %v\nstderr: %s", err, stderr.String())
 		}

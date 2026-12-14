@@ -389,11 +389,35 @@ func TestDiffCmdOSVTimeoutCoversAllOSVWork(t *testing.T) {
 	}))
 	t.Cleanup(slow.Close)
 
-	args := []string{"--old-sbom", oldSBOM, "--new-sbom", newSBOM, "--glsa-dir", glsaDir, "--osv-base-url", slow.URL}
+	args := []string{"--old-sbom", oldSBOM, "--new-sbom", newSBOM, "--glsa-dir", glsaDir, "--osv-base-url", slow.URL, "--osv-cache-dir="}
 	if _, err := execDiff(t, append(args, "--osv-timeout", "5s")...); err != nil {
 		t.Fatalf("diff with a generous timeout failed: %v", err)
 	}
 	if _, err := execDiff(t, append(args, "--osv-timeout", "450ms")...); err == nil {
 		t.Fatal("diff succeeded although its OSV.dev work took about 600ms with --osv-timeout=450ms")
+	}
+}
+
+func TestDiffCmdReusesOSVQueriesAndCurlAdvisoriesOffline(t *testing.T) {
+	fixture := writeDiffFixture(t)
+	writeTestFile(t, filepath.Join(fixture.glsaDir, "glsa-202611-07.xml"), curlGLSA)
+	writeTestFile(t, fixture.oldSBOM, sbomJSON("alpha-4820.0.1-a1", "pkg:ebuild/net-misc/curl@8.21.0-r1", "pkg:golang/example.com/mod@v1.0.0"))
+	writeTestFile(t, fixture.newSBOM, sbomJSON("alpha-4865.0.0-a1", "pkg:ebuild/net-misc/curl@8.23.0", "pkg:golang/example.com/mod@v1.1.0"))
+	server, _ := newVersionedFakeOSVServer(t, diffFixtureVulns, map[string][]string{"CURL-CVE-2024-11053": {"8.11.0"}})
+	args := []string{
+		"--old-sbom", fixture.oldSBOM, "--new-sbom", fixture.newSBOM, "--glsa-dir", fixture.glsaDir,
+		"--osv-base-url", server.URL, "--osv-cache-dir", t.TempDir(),
+	}
+	first, err := execDiff(t, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Close()
+	second, err := execDiff(t, args...)
+	if err != nil {
+		t.Fatalf("cached diff must succeed without its server: %v", err)
+	}
+	if first != second {
+		t.Fatalf("cache changed diff output:\nfresh: %s\ncached: %s", first, second)
 	}
 }

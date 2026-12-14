@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -13,6 +14,7 @@ func newSyncGLSACmd() *cobra.Command {
 		dest    string
 		repo    string
 		timeout time.Duration
+		maxAge  time.Duration
 	)
 
 	cmd := &cobra.Command{
@@ -24,6 +26,9 @@ have to source or keep one up to date by hand before running "generate
 --glsa-dir". An update makes the directory match upstream exactly, so any
 other files in it are removed.
 
+A clean mirror synced from the same --repo within --max-age is reused
+without network access. Pass --max-age=0 to force an upstream refresh.
+
 It uses a built-in git implementation, so git does not need to be
 installed, and reads the same corpus Gentoo publishes at
 ` + glsa.DefaultRepoURL + `.
@@ -31,9 +36,12 @@ You can also clone that repository yourself
 (git clone --depth 1 <url> glsa-data) and pass it to --glsa-dir.`,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if timeout < 0 {
+				return errors.New("--timeout must be >= 0")
+			}
 			ctx, cancel := withTimeout(cmd.Context(), timeout)
 			defer cancel()
-			result, err := glsa.Sync(ctx, dest, repo, cmd.ErrOrStderr())
+			result, err := glsa.SyncWithMaxAge(ctx, dest, repo, cmd.ErrOrStderr(), maxAge)
 			if err != nil {
 				return err
 			}
@@ -45,6 +53,7 @@ You can also clone that repository yourself
 	cmd.Flags().StringVar(&dest, "dest", "glsa-data", "local directory to sync the GLSA corpus into")
 	cmd.Flags().StringVar(&repo, "repo", glsa.DefaultRepoURL, "upstream GLSA git repository to sync from")
 	cmd.Flags().DurationVar(&timeout, "timeout", glsa.DefaultTimeout, "maximum time to allow the clone/update to run")
+	cmd.Flags().DurationVar(&maxAge, "max-age", 24*time.Hour, "reuse a clean mirror synced younger than this (0 forces refresh)")
 
 	return cmd
 }
@@ -52,6 +61,8 @@ You can also clone that repository yourself
 // describeSync summarizes what Sync did in one line.
 func describeSync(result glsa.SyncResult) string {
 	switch {
+	case result.Reused:
+		return fmt.Sprintf("Using GLSA cache at %s (%d advisories, %s; no requests)", result.Dest, result.FileCount, short(result.NewCommit))
 	case result.Cloned:
 		return fmt.Sprintf("Cloned GLSA mirror at %s (%d advisories, %s)", result.Dest, result.FileCount, short(result.NewCommit))
 	case result.OldCommit == "":

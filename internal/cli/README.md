@@ -3,7 +3,8 @@
 The commands, and the only package that ties the others together.
 
 `sync-glsa` clones or updates Gentoo's GLSA repository into a local directory
-(`glsa.Sync`). It is a separate step so that `generate` and `diff` work offline for Gentoo
+(`glsa.SyncWithMaxAge`). Fresh, clean mirrors can be reused without fetching;
+`--max-age=0` always refreshes. It is a separate step so that `generate` and `diff` work offline for Gentoo
 data and two runs on the same day see exactly the same advisories.
 
 `sync-bugzilla` requires release SBOMs and caches scoped security-report metadata,
@@ -30,7 +31,7 @@ sequenceDiagram
     S-->>C: ebuilds, modules, skipped packages
     C->>G: LoadDir, then Match the ebuilds
     G-->>C: findings
-    C->>O: Match the modules (OSV.dev, network)
+    C->>O: Match the modules (cache, OSV.dev on miss)
     O-->>C: more findings
     C->>V: Build the document
     V-->>C: OpenVEX JSON
@@ -41,6 +42,10 @@ way, against the same GLSA directory and one OSV.dev query for both sides
 (`sharedOptions.matchOSV`). If the data were fetched separately, a new advisory would look
 like a change between the releases. Then it rechecks curl (see
 [`source/osv`](../source/osv)) and hands both sides to [`diff`](../diff).
+
+Both commands persist OSV query results and advisory GETs using the shared
+`--osv-cache-dir` and `--osv-cache-max-age` settings. See the
+[cache contract](../source/osv) for identity, freshness and error behavior.
 
 The curl recheck only runs in `diff`: Gentoo's curl GLSAs bundle years of CVEs under one
 range, so without it the changelog would list CVEs as newly fixed that the previous

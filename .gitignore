@@ -17,7 +17,7 @@ coverage.html
 
 # Local scratch data for manually trying out the CLI (downloaded SBOMs, GLSA
 # corpus mirrors, generated VEX output) — never committed.
-/.local/
+.local/
 
 # Generated VEX documents from manually running the CLI at the repo root
 # (e.g. `flatcar-vex generate -o flatcar.vex.json`) — never committed.

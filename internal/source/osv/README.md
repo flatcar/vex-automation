@@ -1,8 +1,8 @@
 # source/osv
 
 [OSV.dev](https://osv.dev) as a vulnerability source for the Go modules and Rust crates
-compiled into Flatcar's binaries, which Gentoo writes no advisories for. It needs network
-access; `--osv=false` turns it off.
+compiled into Flatcar's binaries, which Gentoo writes no advisories for. Cache misses need
+network access; `--osv=false` turns it off.
 
 `Client` wraps OSV.dev's own Go client (`osv.dev/bindings/go/osvdev`), which does the HTTP
 calls and retries them on network errors, rate limits and server errors. `Query` sends
@@ -11,6 +11,16 @@ affecting each exact version, and follows pagination (the library does not); `Ge
 full records, because only those list the CVE aliases, and leaves out IDs OSV.dev answers
 404 for. Records are fetched ten at a time. The library's waits between retries ignore the
 context, so `--osv-timeout` can be overrun by one wait, up to about 15 seconds.
+
+`Client.CacheDir` enables atomic, per-entry JSON caching of complete paginated query
+results (including empty ones) and advisory records (including missing IDs).
+`CacheMaxAge` bounds reuse from the original fetch time; zero forces refresh.
+The CLI configures these through `--osv-cache-dir` and `--osv-cache-max-age`.
+Keys distinguish the effective API base URL (ignoring its final slash), query
+ecosystem/name/version and advisory ID. The envelope validates its format version,
+identity and timestamp before reuse. Errors propagate rather than using stale entries.
+Concurrent writers replace individual entries atomically; there is no request locking
+between processes. Matching and VEX metadata do not depend on cache location or age.
 
 `Match` turns the answers into findings. Two consequences of how OSV.dev works shape it.
 Every finding is `affected`, because OSV.dev only answers for vulnerable versions; a fixed

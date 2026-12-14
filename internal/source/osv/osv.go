@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ossf/osv-schema/bindings/go/osvschema"
 	"golang.org/x/sync/errgroup"
@@ -26,6 +27,8 @@ const (
 	defaultFetchConcurrency = 10  // parallel GET /v1/vulns/{id} requests
 	maxPagesPerQuery        = 100 // stops a server that never stops paginating
 )
+
+var errVulnerabilityMissing = errors.New("OSV returned 404")
 
 // Package is one package version to look up, e.g. ecosystem "Go", name
 // "golang.org/x/net", version "v0.38.0".
@@ -49,6 +52,10 @@ type Vulnerability struct {
 type Client struct {
 	BaseURL              string
 	VulnFetchConcurrency int
+	// CacheDir enables persistent caching. CacheMaxAge bounds reuse; zero
+	// refreshes entries without reading old ones. An empty directory disables it.
+	CacheDir    string
+	CacheMaxAge time.Duration
 	// config replaces osvdev.DefaultConfig() when set; tests use it to skip retry waits.
 	config *osvdev.ClientConfig
 }
@@ -107,6 +114,41 @@ func (c *Client) api() *osvdev.OSVClient {
 // follow page tokens, so the queries whose results continue on another
 // page are re-sent until none do. Results come back in query order.
 func (c *Client) queryIDs(ctx context.Context, pkgs []Package) (map[Package][]string, error) {
+	idsByPackage := map[Package][]string{}
+	var missing []Package
+	for _, pkg := range pkgs {
+		ids, found, err := loadCached[[]string](c, c.cacheKey("query", pkg))
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			if len(ids) > 0 {
+				idsByPackage[pkg] = ids
+			}
+		} else {
+			missing = append(missing, pkg)
+		}
+	}
+	fetched, err := c.queryUncachedIDs(ctx, missing)
+	if err != nil {
+		return nil, err
+	}
+	for _, pkg := range missing {
+		ids := fetched[pkg]
+		if ids == nil {
+			ids = []string{}
+		}
+		if err := saveCached(c, c.cacheKey("query", pkg), ids); err != nil {
+			return nil, err
+		}
+		if len(ids) > 0 {
+			idsByPackage[pkg] = ids
+		}
+	}
+	return idsByPackage, nil
+}
+
+func (c *Client) queryUncachedIDs(ctx context.Context, pkgs []Package) (map[Package][]string, error) {
 	var pending []*api.Query
 	for _, pkg := range pkgs {
 		pending = append(pending, &api.Query{
@@ -185,10 +227,30 @@ func (c *Client) fetchVulnerabilities(parent context.Context, ids []string, skip
 }
 
 func (c *Client) fetchVulnerability(ctx context.Context, id string) (Vulnerability, error) {
+	key := c.cacheKey("vulnerability", id)
+	cached, found, err := loadCached[cachedVulnerability](c, key)
+	if err != nil {
+		return Vulnerability{}, err
+	}
+	if found {
+		if cached.Missing {
+			return Vulnerability{}, fmt.Errorf("osv: fetching vulnerability %q: %w", id, errVulnerabilityMissing)
+		}
+		if cached.Record.ID == "" || (cached.Record.ID != id && !slices.Contains(cached.Record.Aliases, id)) {
+			return Vulnerability{}, fmt.Errorf("osv: cached vulnerability %q is for %q (use --osv-cache-max-age=0 to replace)", id, cached.Record.ID)
+		}
+		return cached.Record, nil
+	}
 	// The ID comes from the server; escaping it keeps it from changing the URL path.
 	record, err := c.api().GetVulnByID(ctx, url.PathEscape(id))
 	if err != nil {
-		return Vulnerability{}, fmt.Errorf("osv: fetching vulnerability %q: %w", id, err)
+		fetchErr := fmt.Errorf("osv: fetching vulnerability %q: %w", id, err)
+		if isNotFound(fetchErr) {
+			if cacheErr := saveCached(c, key, cachedVulnerability{Missing: true}); cacheErr != nil {
+				return Vulnerability{}, cacheErr
+			}
+		}
+		return Vulnerability{}, fetchErr
 	}
 	if record.GetId() == "" || (record.GetId() != id && !slices.Contains(record.GetAliases(), id)) {
 		return Vulnerability{}, fmt.Errorf("osv: fetching vulnerability %q: response is for %q", id, record.GetId())
@@ -198,12 +260,18 @@ func (c *Client) fetchVulnerability(ctx context.Context, id string) (Vulnerabili
 	for _, affected := range record.GetAffected() {
 		vuln.AffectedVersions = append(vuln.AffectedVersions, affected.GetVersions()...)
 	}
+	if err := saveCached(c, key, cachedVulnerability{Record: vuln}); err != nil {
+		return Vulnerability{}, err
+	}
 	return vuln, nil
 }
 
 // isNotFound reports a 404 answer, which osvdev only reports as error
 // text that starts with the status and ends with the response body.
 func isNotFound(err error) bool {
+	if errors.Is(err, errVulnerabilityMissing) {
+		return true
+	}
 	libraryErr := errors.Unwrap(err)
 	return libraryErr != nil && strings.HasPrefix(libraryErr.Error(), `client error: status="404 `)
 }
