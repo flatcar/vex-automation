@@ -47,15 +47,17 @@ func TestCacheReusesQueriesAndAdvisoriesAcrossClients(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(first, second) {
 		t.Fatalf("cached Query = %v, %v; want %v", second, err, first)
 	}
-	records, err := secondClient.Get(context.Background(), []string{"GO-1"})
-	if err != nil || records["GO-1"].ID != "GO-1" {
-		t.Fatalf("cached Get = %v, %v", records, err)
+	for range 2 {
+		records, err := secondClient.Get(context.Background(), []string{"GO-1"})
+		if err != nil || records["GO-1"].ID != "GO-1" {
+			t.Fatalf("Get = %v, %v", records, err)
+		}
 	}
-	if calls.Load() != 2 {
-		t.Fatalf("got %d requests, want one batch plus one GET", calls.Load())
+	if calls.Load() != 3 {
+		t.Fatalf("got %d requests, want one query snapshot and one independent Get snapshot", calls.Load())
 	}
 	_, err = secondClient.Query(context.Background(), []Package{goPackage(safe.Name, "v3")})
-	if err != nil || calls.Load() != 3 {
+	if err != nil || calls.Load() != 4 {
 		t.Fatalf("different package version must query upstream: calls=%d, error=%v", calls.Load(), err)
 	}
 }
@@ -119,7 +121,7 @@ func TestCacheErrorsNeverUseStaleResults(t *testing.T) {
 			if _, err := client.Query(context.Background(), []Package{testPackage}); err != nil {
 				t.Fatal(err)
 			}
-			path := client.cachePath(client.cacheKey("query", testPackage))
+			path := client.cachePath(client.cacheKey("query-set", []Package{testPackage}))
 			switch mode {
 			case "network":
 				client.CacheMaxAge = 0
@@ -215,5 +217,72 @@ func TestCacheReusesMissingAdvisory(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("got %d requests, want 1", calls.Load())
+	}
+}
+
+func TestQueryCacheKeepsItsOwnAdvisorySnapshot(t *testing.T) {
+	var updated atomic.Bool
+	client := newTestClient(t, func(w http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost {
+			_, _ = fmt.Fprint(w, `{"results":[{"vulns":[{"id":"GO-1"}]}]}`)
+			return
+		}
+		alias := "CVE-OLD"
+		if updated.Load() {
+			alias = "CVE-NEW"
+		}
+		_ = json.NewEncoder(w).Encode(vulnResponse{ID: "GO-1", Aliases: []string{alias}})
+	})
+	client.CacheDir, client.CacheMaxAge = t.TempDir(), time.Hour
+	if _, err := client.Get(context.Background(), []string{"GO-1"}); err != nil {
+		t.Fatal(err)
+	}
+	updated.Store(true)
+	first, err := client.Query(context.Background(), []Package{testPackage})
+	if err != nil || len(first[testPackage]) != 1 || !reflect.DeepEqual(first[testPackage][0].Aliases, []string{"CVE-NEW"}) {
+		t.Fatalf("new query must fetch its own current advisory: %v, %v", first, err)
+	}
+	updated.Store(false)
+	client.CacheMaxAge = 0
+	if _, err := client.Get(context.Background(), []string{"GO-1"}); err != nil {
+		t.Fatal(err)
+	}
+	client.CacheMaxAge = time.Hour
+	second, err := client.Query(context.Background(), []Package{testPackage})
+	if err != nil || !reflect.DeepEqual(first, second) {
+		t.Fatalf("independent advisory refresh must not alter a cached query snapshot: %v, %v; want %v", second, err, first)
+	}
+}
+
+func TestGetCacheRefreshesWholeAdvisorySet(t *testing.T) {
+	var updated atomic.Bool
+	client := newTestClient(t, func(w http.ResponseWriter, request *http.Request) {
+		alias := "CVE-OLD"
+		if updated.Load() {
+			alias = "CVE-NEW"
+		}
+		_ = json.NewEncoder(w).Encode(vulnResponse{ID: strings.TrimPrefix(request.URL.Path, "/v1/vulns/"), Aliases: []string{alias}})
+	})
+	client.CacheDir, client.CacheMaxAge = t.TempDir(), time.Hour
+	if _, err := client.Get(context.Background(), []string{"GO-1"}); err != nil {
+		t.Fatal(err)
+	}
+	updated.Store(true)
+	if _, err := client.Get(context.Background(), []string{"GO-2"}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := client.Get(context.Background(), []string{"GO-1", "GO-2"})
+	if err != nil || len(records) != 2 {
+		t.Fatalf("complete advisory set = %v, %v", records, err)
+	}
+	for id, record := range records {
+		if !reflect.DeepEqual(record.Aliases, []string{"CVE-NEW"}) {
+			t.Fatalf("advisory %s was reused from a different snapshot: %+v", id, record)
+		}
+	}
+	updated.Store(false)
+	cached, err := client.Get(context.Background(), []string{"GO-2", "GO-1", "GO-2"})
+	if err != nil || !reflect.DeepEqual(records, cached) {
+		t.Fatalf("equivalent advisory sets must reuse the whole snapshot: %v, %v; want %v", cached, err, records)
 	}
 }

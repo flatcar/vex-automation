@@ -28,8 +28,6 @@ const (
 	maxPagesPerQuery        = 100 // stops a server that never stops paginating
 )
 
-var errVulnerabilityMissing = errors.New("OSV returned 404")
-
 // Package is one package version to look up, e.g. ecosystem "Go", name
 // "golang.org/x/net", version "v0.38.0".
 type Package struct {
@@ -63,7 +61,55 @@ type Client struct {
 // Query returns the vulnerabilities affecting each package. Packages
 // without vulnerabilities are not in the result.
 func (c *Client) Query(ctx context.Context, pkgs []Package) (map[Package][]Vulnerability, error) {
-	idsByPackage, err := c.queryIDs(ctx, unique(pkgs))
+	pkgs = unique(pkgs)
+	if len(pkgs) == 0 {
+		return c.queryFresh(ctx, pkgs)
+	}
+	ordered := slices.Clone(pkgs)
+	slices.SortFunc(ordered, func(a, b Package) int {
+		return cmp.Or(strings.Compare(a.Ecosystem, b.Ecosystem), strings.Compare(a.Name, b.Name), strings.Compare(a.Version, b.Version))
+	})
+	key := c.cacheKey("query-set", ordered)
+	cached, found, err := loadCached[[][]Vulnerability](c, key)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(cached) != len(ordered) {
+			return nil, fmt.Errorf("osv: incomplete query snapshot (use --osv-cache-max-age=0 to replace)")
+		}
+		result := map[Package][]Vulnerability{}
+		for i, pkg := range ordered {
+			for _, record := range cached[i] {
+				if record.ID == "" {
+					return nil, fmt.Errorf("osv: query snapshot has an empty advisory ID (use --osv-cache-max-age=0 to replace)")
+				}
+			}
+			if len(cached[i]) > 0 {
+				result[pkg] = cached[i]
+			}
+		}
+		return result, nil
+	}
+	result, err := c.queryFresh(ctx, pkgs)
+	if err != nil {
+		return nil, err
+	}
+	cached = make([][]Vulnerability, len(ordered))
+	for i, pkg := range ordered {
+		cached[i] = result[pkg]
+	}
+	if err := saveCached(c, key, cached); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (c *Client) queryFresh(ctx context.Context, pkgs []Package) (map[Package][]Vulnerability, error) {
+	idsByPackage, err := c.queryIDs(ctx, pkgs)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +142,36 @@ func (c *Client) Query(ctx context.Context, pkgs []Package) (map[Package][]Vulne
 // Get fetches the records with the given IDs. IDs OSV.dev has no record
 // for are left out instead of failing.
 func (c *Client) Get(ctx context.Context, ids []string) (map[string]Vulnerability, error) {
-	return c.fetchVulnerabilities(ctx, ids, true)
+	ids = unique(ids)
+	if len(ids) == 0 {
+		return c.fetchVulnerabilities(ctx, ids, true)
+	}
+	ordered := slices.Clone(ids)
+	slices.Sort(ordered)
+	key := c.cacheKey("advisory-set", ordered)
+	records, found, err := loadCached[map[string]Vulnerability](c, key)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		for id, record := range records {
+			if !slices.Contains(ids, id) || record.ID == "" || (record.ID != id && !slices.Contains(record.Aliases, id)) {
+				return nil, fmt.Errorf("osv: invalid advisory snapshot for %q (use --osv-cache-max-age=0 to replace)", id)
+			}
+		}
+		return records, nil
+	}
+	records, err = c.fetchVulnerabilities(ctx, ids, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := saveCached(c, key, records); err != nil {
+		return nil, err
+	}
+	return records, nil
 }
 
 func (c *Client) api() *osvdev.OSVClient {
@@ -114,41 +189,6 @@ func (c *Client) api() *osvdev.OSVClient {
 // follow page tokens, so the queries whose results continue on another
 // page are re-sent until none do. Results come back in query order.
 func (c *Client) queryIDs(ctx context.Context, pkgs []Package) (map[Package][]string, error) {
-	idsByPackage := map[Package][]string{}
-	var missing []Package
-	for _, pkg := range pkgs {
-		ids, found, err := loadCached[[]string](c, c.cacheKey("query", pkg))
-		if err != nil {
-			return nil, err
-		}
-		if found {
-			if len(ids) > 0 {
-				idsByPackage[pkg] = ids
-			}
-		} else {
-			missing = append(missing, pkg)
-		}
-	}
-	fetched, err := c.queryUncachedIDs(ctx, missing)
-	if err != nil {
-		return nil, err
-	}
-	for _, pkg := range missing {
-		ids := fetched[pkg]
-		if ids == nil {
-			ids = []string{}
-		}
-		if err := saveCached(c, c.cacheKey("query", pkg), ids); err != nil {
-			return nil, err
-		}
-		if len(ids) > 0 {
-			idsByPackage[pkg] = ids
-		}
-	}
-	return idsByPackage, nil
-}
-
-func (c *Client) queryUncachedIDs(ctx context.Context, pkgs []Package) (map[Package][]string, error) {
 	var pending []*api.Query
 	for _, pkg := range pkgs {
 		pending = append(pending, &api.Query{
@@ -227,30 +267,10 @@ func (c *Client) fetchVulnerabilities(parent context.Context, ids []string, skip
 }
 
 func (c *Client) fetchVulnerability(ctx context.Context, id string) (Vulnerability, error) {
-	key := c.cacheKey("vulnerability", id)
-	cached, found, err := loadCached[cachedVulnerability](c, key)
-	if err != nil {
-		return Vulnerability{}, err
-	}
-	if found {
-		if cached.Missing {
-			return Vulnerability{}, fmt.Errorf("osv: fetching vulnerability %q: %w", id, errVulnerabilityMissing)
-		}
-		if cached.Record.ID == "" || (cached.Record.ID != id && !slices.Contains(cached.Record.Aliases, id)) {
-			return Vulnerability{}, fmt.Errorf("osv: cached vulnerability %q is for %q (use --osv-cache-max-age=0 to replace)", id, cached.Record.ID)
-		}
-		return cached.Record, nil
-	}
 	// The ID comes from the server; escaping it keeps it from changing the URL path.
 	record, err := c.api().GetVulnByID(ctx, url.PathEscape(id))
 	if err != nil {
-		fetchErr := fmt.Errorf("osv: fetching vulnerability %q: %w", id, err)
-		if isNotFound(fetchErr) {
-			if cacheErr := saveCached(c, key, cachedVulnerability{Missing: true}); cacheErr != nil {
-				return Vulnerability{}, cacheErr
-			}
-		}
-		return Vulnerability{}, fetchErr
+		return Vulnerability{}, fmt.Errorf("osv: fetching vulnerability %q: %w", id, err)
 	}
 	if record.GetId() == "" || (record.GetId() != id && !slices.Contains(record.GetAliases(), id)) {
 		return Vulnerability{}, fmt.Errorf("osv: fetching vulnerability %q: response is for %q", id, record.GetId())
@@ -260,18 +280,12 @@ func (c *Client) fetchVulnerability(ctx context.Context, id string) (Vulnerabili
 	for _, affected := range record.GetAffected() {
 		vuln.AffectedVersions = append(vuln.AffectedVersions, affected.GetVersions()...)
 	}
-	if err := saveCached(c, key, cachedVulnerability{Record: vuln}); err != nil {
-		return Vulnerability{}, err
-	}
 	return vuln, nil
 }
 
 // isNotFound reports a 404 answer, which osvdev only reports as error
 // text that starts with the status and ends with the response body.
 func isNotFound(err error) bool {
-	if errors.Is(err, errVulnerabilityMissing) {
-		return true
-	}
 	libraryErr := errors.Unwrap(err)
 	return libraryErr != nil && strings.HasPrefix(libraryErr.Error(), `client error: status="404 `)
 }

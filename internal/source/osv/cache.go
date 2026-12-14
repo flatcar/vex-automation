@@ -11,6 +11,8 @@ import (
 	"time"
 )
 
+const cacheVersion = 2
+
 // cacheEntry stores derived OSV results, not raw API responses. Bump the
 // format version if the fields used for matching change.
 type cacheEntry struct {
@@ -18,11 +20,6 @@ type cacheEntry struct {
 	Key     string
 	Fetched time.Time
 	Result  json.RawMessage
-}
-
-type cachedVulnerability struct {
-	Record  Vulnerability
-	Missing bool
 }
 
 func (c *Client) cacheKey(kind string, query any) string {
@@ -51,7 +48,7 @@ func loadCached[T any](c *Client, key string) (T, bool, error) {
 	if err := json.Unmarshal(data, &entry); err != nil {
 		return zero, false, fmt.Errorf("osv: decoding cache %s (use --osv-cache-max-age=0 to replace): %w", path, err)
 	}
-	if entry.Version != 1 || entry.Key != key || entry.Fetched.IsZero() || len(entry.Result) == 0 || string(entry.Result) == "null" {
+	if entry.Version != cacheVersion || entry.Key != key || entry.Fetched.IsZero() || len(entry.Result) == 0 || string(entry.Result) == "null" {
 		return zero, false, fmt.Errorf("osv: incompatible cache %s (use --osv-cache-max-age=0 to replace)", path)
 	}
 	age := time.Since(entry.Fetched)
@@ -82,7 +79,7 @@ func saveCached[T any](c *Client, key string, result T) error {
 	if err != nil {
 		return fmt.Errorf("osv: encoding cache result: %w", err)
 	}
-	if err := json.NewEncoder(file).Encode(cacheEntry{Version: 1, Key: key, Fetched: time.Now().UTC(), Result: encoded}); err != nil {
+	if err := json.NewEncoder(file).Encode(cacheEntry{Version: cacheVersion, Key: key, Fetched: time.Now().UTC(), Result: encoded}); err != nil {
 		return fmt.Errorf("osv: encoding cache entry: %w", err)
 	}
 	if err := file.Close(); err != nil {

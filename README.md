@@ -231,9 +231,14 @@ Unlike GLSA, there is no local corpus to sync first. OSV.dev's API is queried
 with each package's exact version on a cache miss (see
 [`docs/multi-source-proposal.md`](./docs/multi-source-proposal.md) for the full design
 rationale). Paginated results are followed, and network, rate-limit and server errors are
-retried with backoff. Persistent queries (including empty results) and advisory GETs
-(including 404s and the diff's curl rechecks) are reused within `--osv-cache-max-age`.
-Keys include the API server, ecosystem, exact package name and version, or advisory ID.
+retried with backoff. Complete query sets (including empty results and their fetched
+advisory records) are cached together. Advisory GET sets (including 404s and the diff's
+curl rechecks) are cached separately. Equivalent sets are reused within
+`--osv-cache-max-age`, regardless of input order or duplicates. Keys include the API
+server and every ecosystem/name/version query, or every requested advisory ID.
+A missing or expired set fetches the entire set again, never combining independently
+cached package versions or advisory records from different passes. This keeps both
+sides of a diff on the same source data. Legacy per-item cache entries are not reused.
 Entries carry their own fetch time and cache format version; reading them never extends
 their lifetime. Cache misses and expired entries require network access. Fetch or cache
 errors fail the command, without silently falling back to stale results.
